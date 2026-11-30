@@ -1,0 +1,18 @@
+{
+  "name": "패턴 스튜디오 — 패턴 피스 도안 에디터",
+  "short_name": "패턴 스튜디오",
+  "description": "의류 패턴(EMF·AI) 실사이즈 불러오기, 피스별 도안 편집, 마카 배치, PSD 출력",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#2b0608",
+  "theme_color": "#2b0608",
+  "icons": [
+    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
+    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  ],
+  "file_handlers": [
+    {"action": "./index.html", "accept": {"application/json": [".json"], "image/emf": [".emf"], "application/postscript": [".ai"], "image/vnd.adobe.photoshop": [".psd"]}}
+  ]
+}

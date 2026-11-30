@@ -1,0 +1,27 @@
+name: 편집기 바뀌면 데스크톱 앱 새 버전 자동 발행
+on:
+  push:
+    branches: [main]
+    paths: ['index.html', 'mobile.html', 'electron/**']
+permissions:
+  contents: write
+  actions: write
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 버전 올리고 태그
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          npm version patch -m "v%s 자동 발행" --no-git-tag-version
+          V=$(node -p "require('./package.json').version")
+          git commit -am "v$V 자동 발행 [skip ci]"
+          git tag "v$V"
+          git push origin main "v$V"
+          gh workflow run desktop.yml --ref "v$V"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

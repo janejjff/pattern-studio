@@ -1,0 +1,95 @@
+{
+  "name": "pattern-studio",
+  "productName": "패턴 스튜디오",
+  "version": "1.0.0",
+  "description": "의류 패턴 피스 도안 에디터 — EMF·AI 실사이즈, 도안 편집, 마카, PSD 출력",
+  "main": "electron/main.js",
+  "author": "재인",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --publish always",
+    "dist:mac": "electron-builder --mac --publish never"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.jaein.patternstudio",
+    "productName": "PatternStudio",
+    "artifactName": "PatternStudio-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "index.html",
+      "mobile.html",
+      "manifest.webmanifest",
+      "sw.js",
+      "icons/**",
+      "electron/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "fileAssociations": [
+      {
+        "ext": "emf",
+        "name": "EMF 패턴",
+        "role": "Editor"
+      },
+      {
+        "ext": "json",
+        "name": "패턴 프로젝트",
+        "role": "Editor"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icons/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "패턴 스튜디오"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "icons/icon-1024.png",
+      "category": "public.app-category.graphics-design"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "janejjff",
+        "repo": "pattern-studio",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  }
+}

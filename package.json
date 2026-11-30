@@ -65,7 +65,8 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "shortcutName": "패턴 스튜디오"
+      "shortcutName": "패턴 스튜디오",
+      "artifactName": "PatternStudio-${version}-setup-${arch}.${ext}"
     },
     "mac": {
       "target": [
@@ -87,7 +88,10 @@
         "repo": "pattern-studio",
         "releaseType": "release"
       }
-    ]
+    ],
+    "portable": {
+      "artifactName": "PatternStudio-${version}-portable-${arch}.${ext}"
+    }
   },
   "dependencies": {
     "electron-updater": "^6.3.9"

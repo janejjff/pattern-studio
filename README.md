@@ -4,7 +4,7 @@
 
 ## 쓰는 법
 - **웹 앱 (PC·휴대폰)**: GitHub Pages 주소로 접속 → 크롬 주소창의 "앱 설치" 또는 휴대폰 "홈 화면에 추가". 한 번 열면 오프라인에서도 열림. 휴대폰은 자동으로 모바일 화면(`mobile.html`)으로 바뀜.
-- **데스크톱 앱 (Windows·Mac)**: [Releases](https://github.com/janejjff/pattern-studio/releases)에서 `PatternStudio-…-win-x64.exe`(설치형) 또는 portable 버전 다운로드. `.emf`·`.json` 파일을 더블클릭하면 바로 열림.
+- **데스크톱 앱 (Windows·Mac)**: [Releases](https://github.com/janejjff/pattern-studio/releases)에서 `PatternStudio-…-setup-x64.exe`(설치형, 자동 업데이트) 또는 `PatternStudio-…-portable-x64.exe`(설치 없이 실행) 다운로드. `.emf`·`.json` 파일을 더블클릭하면 바로 열림.
 
 ## 파일
 | 파일 | 내용 |

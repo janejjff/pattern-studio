@@ -1,7 +1,7 @@
 // 패턴 스튜디오 데스크톱 앱 (Windows / macOS)
 const {app,BrowserWindow,ipcMain,shell,session}=require('electron');
 const path=require('path'),fs=require('fs');
-const OPEN_EXT=/\.(json|emf|ai|pdf|psd)$/i;
+const OPEN_EXT=/\.(json|emf|ai|pdf|psd|psb)$/i;
 let win=null;let pending=[];let updater=null,upd={state:'idle'};
 const fileArgs=argv=>argv.slice(1).filter(a=>OPEN_EXT.test(a)&&fs.existsSync(a));
 const readOne=p=>({name:path.basename(p),data:fs.readFileSync(p)});

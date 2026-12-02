@@ -143,7 +143,7 @@ body.dl aside.l,body.dr aside.r{transform:none}
 <aside class="l">
  <h1>패턴 피스 도안 에디터</h1>
  <details class="pan" open><summary>파일</summary><div class="pb">
- <div id="drop">EMF · AI 끌어놓기 / 클릭<br><small>저장한 프로젝트(.json)도 가능</small><input id="file" type="file" accept=".emf,.ai,.pdf,.json" hidden></div>
+ <div id="drop">EMF · AI 끌어놓기 / 클릭<br><small>저장한 프로젝트(.json)도 가능</small><input id="file" type="file" accept=".emf,.ai,.pdf,.json,.psd,.psb" hidden></div>
  <div class="row" style="margin-top:8px"><button class="mini" id="saveProj" style="flex:1">프로젝트 저장 (.json)</button></div>
  </div></details>
  <details class="pan"><summary>기준 박스 · 여유</summary><div class="pb">
@@ -1902,27 +1902,27 @@ function quiltTex(srcC,sx,sy,s,n){n-=n%2;const N2=Math.round(n*1.3);const bc=doc
   const c=document.createElement('canvas');c.width=c.height=n;const g=c.getContext('2d');const o=g.createImageData(n,n);for(let i=0;i<n*n;i++){o.data[i*4]=T[i*3];o.data[i*4+1]=T[i*3+1];o.data[i*4+2]=T[i*3+2];o.data[i*4+3]=255;}g.putImageData(o,0,0);return c;}
 // ---------- mod23: import external PSD(s) and apply onto matching pieces ----------
 async function readPSD(buf){const dv=new DataView(buf);let o=0;const u8=new Uint8Array(buf);const U32=()=>{const v=dv.getUint32(o);o+=4;return v;},I32=()=>{const v=dv.getInt32(o);o+=4;return v;},U16=()=>{const v=dv.getUint16(o);o+=2;return v;},I16=()=>{const v=dv.getInt16(o);o+=2;return v;},STR=n=>{let s='';for(let i=0;i<n;i++)s+=String.fromCharCode(u8[o+i]);o+=n;return s;};
-  if(STR(4)!=='8BPS')throw new Error('PSD 파일이 아니에요');const ver=U16();if(ver!==1)throw new Error('PSB(대용량) 형식은 아직 지원하지 않아요 — PSD로 저장해주세요');o+=6;const nch=U16(),H=U32(),W=U32(),depth=U16(),mode=U16();
+  if(STR(4)!=='8BPS')throw new Error('PSD 파일이 아니에요');const ver=U16();if(ver!==1&&ver!==2)throw new Error('알 수 없는 PSD 버전이에요');const psb=ver===2;const U64=()=>{const hi=dv.getUint32(o),lo=dv.getUint32(o+4);o+=8;return hi*4294967296+lo;},ULEN=()=>psb?U64():U32();const PSB8=/^(LMsk|Lr16|Lr32|Layr|Mt16|Mt32|Mtrn|Alph|FMsk|lnk2|FEid|FXid|PxSD|lnkD|lnk3|cinf)$/;o+=6;const nch=U16(),H=U32(),W=U32(),depth=U16(),mode=U16();
   if(depth!==8)throw new Error('8비트 PSD만 지원해요 (이미지 > 모드 > 8비트)');if(mode!==3&&mode!==4)throw new Error('RGB/CMYK 모드 PSD만 지원해요 (현재 모드 '+mode+')');
-  {const a1=U32();o+=a1;}let dpi=0,iccRaw=null;{const a2=U32();const rEnd=o+a2;while(o+12<=rEnd){if(STR(4)!=='8BIM')break;const id=U16();const nl=u8[o];o+=((nl+2)&~1);const sz=U32();if(id===0x03ED){dpi=dv.getUint32(o)/65536;if(dv.getUint16(o+4)===2)dpi*=2.54;}if(id===0x040F)iccRaw=u8.slice(o,o+sz);o+=sz+(sz&1);}o=rEnd;}const lmLen=U32(),lmEnd=o+lmLen;const layers=[];
-  if(lmLen>0){const liLen=U32(),liEnd=o+liLen;if(liLen>0){let cnt=I16();cnt=Math.abs(cnt);const recs=[];
-    for(let i=0;i<cnt;i++){const top=I32(),left=I32(),bottom=I32(),right=I32();const nc=U16();const ch=[];for(let c=0;c<nc;c++){ch.push({id:I16(),len:U32()});}
+  {const a1=U32();o+=a1;}let dpi=0,iccRaw=null;{const a2=U32();const rEnd=o+a2;while(o+12<=rEnd){if(STR(4)!=='8BIM')break;const id=U16();const nl=u8[o];o+=((nl+2)&~1);const sz=U32();if(id===0x03ED){dpi=dv.getUint32(o)/65536;if(dv.getUint16(o+4)===2)dpi*=2.54;}if(id===0x040F)iccRaw=u8.slice(o,o+sz);o+=sz+(sz&1);}o=rEnd;}const lmLen=ULEN(),lmEnd=o+lmLen;const layers=[];
+  if(lmLen>0){const liLen=ULEN(),liEnd=o+liLen;if(liLen>0){let cnt=I16();cnt=Math.abs(cnt);const recs=[];
+    for(let i=0;i<cnt;i++){const top=I32(),left=I32(),bottom=I32(),right=I32();const nc=U16();const ch=[];for(let c=0;c<nc;c++){ch.push({id:I16(),len:ULEN()});}
       STR(4);const blend=STR(4);const opacity=u8[o++];const clip=u8[o++];const flags=u8[o++];o++;const exLen=U32(),exEnd=o+exLen;let mask=null;{const mlen=U32();if(mlen>=20){const mt=dv.getInt32(o),ml=dv.getInt32(o+4),mb=dv.getInt32(o+8),mr=dv.getInt32(o+12);mask={top:mt,left:ml,w:mr-ml,h:mb-mt,def:u8[o+16],off:!!(u8[o+17]&2)};}o+=mlen;}{const blen=U32();o+=blen;}
       const nl=u8[o];let name=String.fromCharCode(...u8.slice(o+1,o+1+nl));o+=Math.ceil((nl+1)/4)*4;let sect=0;const keys=[];let fillOp=255;
-      while(o+12<=exEnd){const sig=STR(4);if(sig!=='8BIM'&&sig!=='8B64'){break;}const key=STR(4);const len=U32();const st=o;keys.push(key);if(key==='iOpa')fillOp=u8[o];
+      while(o+12<=exEnd){const sig=STR(4);if(sig!=='8BIM'&&sig!=='8B64'){break;}const key=STR(4);const len=(psb&&PSB8.test(key))?U64():U32();const st=o;keys.push(key);if(key==='iOpa')fillOp=u8[o];
         if(key==='luni'){const n=dv.getUint32(o);let s='';for(let k=0;k<n;k++)s+=String.fromCharCode(dv.getUint16(o+4+2*k));name=s;}
         else if(key==='lsct'||key==='lsdk'){sect=dv.getUint32(o);}
         o=st+len+(len%2&&false?1:0);}
       o=exEnd;recs.push({top,left,w:right-left,h:bottom-top,ch,blend,opacity,clip,mask,hidden:!!(flags&2),name,sect,keys,fillOp});}
-    for(const r of recs){const chs={};for(const c of r.ch){const st=o;const comp=U16();chs[c.id]={comp,st:o,len:c.len-2};if(comp>1&&c.id!==-3&&(c.id===-2?(r.mask&&r.mask.w>0):r.w>0))throw new Error('압축 방식(ZIP)을 지원하지 않는 레이어가 있어요 ('+r.name+')');o=st+c.len;}r.chs=chs;}
+    for(const r of recs){const chs={};for(const c of r.ch){const st=o;const comp=U16();chs[c.id]={comp,st:o,len:c.len-2,rc:psb?4:2};if(comp>1&&c.id!==-3&&(c.id===-2?(r.mask&&r.mask.w>0):r.w>0))throw new Error('압축 방식(ZIP)을 지원하지 않는 레이어가 있어요 ('+r.name+')');o=st+c.len;}r.chs=chs;}
     o=liEnd;layers.push(...recs);}}
-  o=lmEnd;let comp=null;if(W*H<=60e6)try{const cm=U16();const n=W*H;const pl=[];if(cm===0){for(let c=0;c<Math.min(4,nch);c++){pl.push(u8.slice(o,o+n));o+=n;}}else if(cm===1){const cnt=[];for(let i=0;i<nch*H;i++)cnt.push(U16());for(let c=0;c<nch;c++){const data=new Uint8Array(n);let p=0;for(let y=0;y<H;y++){const end=o+cnt[c*H+y];let x=0;while(o<end){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)data[p+x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)data[p+x++]=v;}}p+=W;}if(c<4)pl.push(data);}}comp=pl;}catch(e){comp=null;}
+  o=lmEnd;let comp=null;if(W*H<=60e6)try{const cm=U16();const n=W*H;const pl=[];if(cm===0){for(let c=0;c<Math.min(4,nch);c++){pl.push(u8.slice(o,o+n));o+=n;}}else if(cm===1){const cnt=[];for(let i=0;i<nch*H;i++)cnt.push(psb?U32():U16());for(let c=0;c<nch;c++){const data=new Uint8Array(n);let p=0;for(let y=0;y<H;y++){const end=o+cnt[c*H+y];let x=0;while(o<end){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)data[p+x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)data[p+x++]=v;}}p+=W;}if(c<4)pl.push(data);}}comp=pl;}catch(e){comp=null;}
   // group paths: walk top→bottom
   const stack=[],hst=[];for(let i=layers.length-1;i>=0;i--){const L=layers[i];if(L.sect===1||L.sect===2){stack.push(L.name);hst.push(L.hidden);L.isGroup=true;continue;}if(L.sect===3){stack.pop();hst.pop();L.isGroup=true;continue;}L.path=[...stack];if(hst.some(Boolean))L.hidden=true;}
   const ds=Math.min(1,7000/Math.max(W,H),Math.sqrt(36e6/(W*H)));const icc=iccRaw?parseICC(iccRaw):null;const res={W,H,layers,dpi,comp,nch,ds,u8,dv,mode,icc};if(mode===4){res.conv=makeCmykConv(icc);if(icc&&icc.cs==='CMYK'){S.cmykICC=iccRaw;}}layers.forEach(L=>L._psd=res);return res;}
 function psdChanRows(u8,dv,ch,w,h,cb){// cb(y,rowArray)
   const row=new Uint8Array(w);if(ch.comp===0){let o=ch.st;for(let y=0;y<h;y++){cb(y,u8.subarray(o,o+w));o+=w;}return;}
-  let o=ch.st+2*h;for(let y=0;y<h;y++){const end=o+dv.getUint16(ch.st+2*y);let x=0;while(o<end&&x<w){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)row[x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)row[x++]=v;}}o=end;cb(y,row);}}
+  const rc=ch.rc||2;let o=ch.st+rc*h;for(let y=0;y<h;y++){const end=o+(rc===4?dv.getUint32(ch.st+4*y):dv.getUint16(ch.st+2*y));let x=0;while(o<end&&x<w){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)row[x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)row[x++]=v;}}o=end;cb(y,row);}}
 function psdLayerCanvas(L){if(L._c)return L._c;const P=L._psd,ds=P.ds;const W=Math.max(1,Math.round(L.w*ds)),H=Math.max(1,Math.round(L.h*ds));const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');const id=g.createImageData(W,H),d=id.data;
   for(let i=3;i<d.length;i+=4)d[i]=255;const xs=new Int32Array(W);for(let x=0;x<W;x++)xs[x]=Math.min(L.w-1,Math.floor((x+0.5)/ds));const ymap=new Int32Array(L.h).fill(-1);for(let y=0;y<H;y++)ymap[Math.min(L.h-1,Math.floor((y+0.5)/ds))]=y;
   if(P.mode===4){const CH=[0,1,2,3].map(cid=>{const A=new Uint8Array(W*H).fill(255);const ch=L.chs[cid];if(ch)psdChanRows(P.u8,P.dv,ch,L.w,L.h,(y,row)=>{const ty=ymap[y];if(ty<0)return;let p=ty*W;for(let x=0;x<W;x++,p++)A[p]=row[xs[x]];});return A;});
@@ -2006,15 +2006,15 @@ async function importPSDs(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을
       const sm=document.createElement('canvas');sm.width=32;sm.height=32;const sg=sm.getContext('2d');sg.drawImage(c,cw*0.2,ch*0.2,cw*0.6,ch*0.6,0,0,32,32);const sd=sg.getImageData(0,0,32,32).data;let op=0;for(let i=3;i<sd.length;i+=4)op+=sd[i];if(op<32*32*255*0.03)continue;
       done.add(p.id);const aid=uid();const A=lazyAsset(c,f.name);S.assets[aid]=A;IMG[aid]=c;c.toBlob(bl=>{if(bl){A.url=URL.createObjectURL(bl);const pp=S.pieces.find(q=>q.id===p.id);if(pp&&typeof renderItem==='function'){const it=pp.art.find(a=>a.asset===aid);if(it)renderItem(pp,it);}}},'image/png');
       if(!touched.has(p.id)){p.art.forEach(a=>a.vis=false);touched.add(p.id);}
-      p.art.push({id:uid(),type:'paint',n:p.art.filter(a=>a.type==='paint').length+1,name:'PSD '+f.name.replace(/\.psd$/i,''),asset:aid,x:fb[0],y:fb[1],w:fb[2]-fb[0],h:fb[3]-fb[1],op:1,flip:false,vis:true});cnt++;}
+      p.art.push({id:uid(),type:'paint',n:p.art.filter(a=>a.type==='paint').length+1,name:'PSD '+f.name.replace(/\.ps[db]$/i,''),asset:aid,x:fb[0],y:fb[1],w:fb[2]-fb[0],h:fb[3]-fb[1],op:1,flip:false,vis:true});cnt++;}
     applied+=cnt;if(!cnt)skipped.push(f.name+': 피스와 겹치는 도안이 없어요');}
   S.mk.tex=null;renderAll();if(S.view==='marker')renderMarker();renderPanels&&renderPanels();
   msg(`PSD ${files.length}개 → ${touched.size}개 피스에 적용`+(skipped.length?` · 건너뜀: ${skipped.join(' / ')}`:'')+(touched.size?' · 기존 도안은 숨김(레이어에서 다시 켤 수 있어요)':''));}
-(function(){const inp=document.createElement('input');inp.type='file';inp.accept='.psd';inp.multiple=true;inp.hidden=true;inp.id='psdIn';document.body.appendChild(inp);
+(function(){const inp=document.createElement('input');inp.type='file';inp.accept='.psd,.psb';inp.multiple=true;inp.hidden=true;inp.id='psdIn';document.body.appendChild(inp);
   inp.onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)importPSDs(fs);};
   const dd=document.querySelector('#menubar .dd');if(dd){const b=document.createElement('button');b.textContent='PSD 불러와서 피스에 적용… (여러 개 가능)';b.onclick=ev=>{ev.stopPropagation();document.querySelectorAll('#menubar .mi.open').forEach(x=>x.classList.remove('open'));inp.click();};const hr=dd.querySelector('hr');dd.insertBefore(b,hr);}
   addEventListener('dragover',e=>{if([...(e.dataTransfer.items||[])].some(i=>i.kind==='file'))e.preventDefault();});
-  addEventListener('drop',e=>{const yv=document.getElementById('ycView');if(yv&&yv.style.display==='flex')return;const fs=[...(e.dataTransfer.files||[])].filter(f=>/\.psd$/i.test(f.name));if(!fs.length)return;e.preventDefault();e.stopPropagation();importPSDs(fs);},true);})();
+  addEventListener('drop',e=>{const yv=document.getElementById('ycView');if(yv&&yv.style.display==='flex')return;const fs=[...(e.dataTransfer.files||[])].filter(f=>/\.ps[db]$/i.test(f.name));if(!fs.length)return;e.preventDefault();e.stopPropagation();importPSDs(fs);},true);})();
 // ---------- mod24: per-piece PSD files → auto match pieces by shape ----------
 const PSD_LINE=/패턴|라인|line|outline|외곽|재단선|완성선|cut/i, PSD_BG=/^배경$|background|^bg$|원단|바탕/i;
 const PSD_BLEND={'mul ':'multiply','scrn':'screen','over':'overlay','sLit':'soft-light','hLit':'hard-light','lite':'lighten','dark':'darken','diff':'difference','smud':'exclusion','colr':'color','lum ':'luminosity','hue ':'hue','sat ':'saturation','div ':'color-dodge','idiv':'color-burn'};
@@ -2095,19 +2095,19 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
     g.setTransform(1,0,0,1,0,0);try{const F=document.createElement('canvas');F.width=cw;F.height=ch;const fg=F.getContext('2d',{willReadFrequently:true});const id=g.getImageData(0,0,cw,ch);const dd=id.data;let any=0;for(let i=3;i<dd.length;i+=4){dd[i]=dd[i]>8?255:0;any|=dd[i];}if(any){fg.putImageData(id,0,0);mirrorFillFast(F,Math.max(1,Math.round(d*0.3)),2);fg.drawImage(cv,0,0);g.clearRect(0,0,cw,ch);g.drawImage(F,0,0);}}catch(err){}
     g.globalCompositeOperation='destination-in';g.setTransform(d,0,0,d,-d*fb[0],-d*fb[1]);pathCtx(g,face);g.fill();g.globalCompositeOperation='source-over';g.setTransform(1,0,0,1,0,0);
     const aid=uid();const A=lazyAsset(cv,e.f.name);S.assets[aid]=A;IMG[aid]=cv;cv.toBlob(bl=>{if(bl){A.url=URL.createObjectURL(bl);const it=p.art.find(a=>a.asset===aid);if(it&&typeof renderItem==='function')renderItem(p,it);}},'image/png');
-    p.art.forEach(a=>a.vis=false);p.art.push({id:uid(),type:'paint',n:p.art.filter(a=>a.type==='paint').length+1,name:'PSD '+e.f.name.replace(/\.psd$/i,''),asset:aid,x:fb[0],y:fb[1],w:fb[2]-fb[0],h:fb[3]-fb[1],op:1,flip:false,vis:true});}
+    p.art.forEach(a=>a.vis=false);p.art.push({id:uid(),type:'paint',n:p.art.filter(a=>a.type==='paint').length+1,name:'PSD '+e.f.name.replace(/\.ps[db]$/i,''),asset:aid,x:fb[0],y:fb[1],w:fb[2]-fb[0],h:fb[3]-fb[1],op:1,flip:false,vis:true});}
   window._pres=res.map(c=>({f:c.e.f.name,pid:c.p.id,sc:(c.M2sc||0),ds:c.e.psd.ds,W:c.e.psd.W,H:c.e.psd.H,sx:c.sx,sy:c.sy,tx:c.tx,ty:c.ty,Msc:c._Msc,dpiLock:!!c.dpiLock,iou:c.iou}));
   return {res,miss:entries.filter(e=>!res.some(r=>r.e===e))};}
 {const _imp=importPSDs;importPSDs=async function(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을 불러오세요');return;}const frameFiles=[],piece=[],bad=[];
   for(const f of files){msg(`PSD 읽는 중… ${f.name}`);await new Promise(r=>setTimeout(r,10));try{const psd=await readPSD(await f.arrayBuffer());if(psdFrame(psd))frameFiles.push(f);else piece.push({f,psd});}catch(e){bad.push(f.name+': '+e.message);}}
   if(frameFiles.length)await _imp(frameFiles);
   if(piece.length){{const out=[];for(const e of piece){const parts=splitPSDPieces(e);if(parts&&parts.length>1){out.push(...parts);msg(`${e.f.name}: 피스 ${parts.length}개 발견`);}else out.push(e);}piece.length=0;piece.push(...out);}msg(`피스별 PSD ${piece.length}개 모양 비교 중…`);await new Promise(r=>setTimeout(r,20));pushUndo();let r;try{r=await importPiecePSDs(piece);}catch(err){msg('PSD 처리 중 오류: '+(err&&err.message||err)+' — 파일이 너무 크면 포토샵에서 이미지 크기를 줄이거나 레이어를 병합해 다시 저장해보세요');return;}S.mk.tex=null;renderAll();if(S.view==='marker')renderMarker();
-    const lst=r.res.map(c=>`${c.e.f.name.replace(/\.psd$/i,'')}→${B(c.p).name}${c.p.mir?'(반전)':''} ${c.forced?'(선택한 피스에 맞춤)':Math.round(c.iou*100)+'%'}`).join(', ');
+    const lst=r.res.map(c=>`${c.e.f.name.replace(/\.ps[db]$/i,'')}→${B(c.p).name}${c.p.mir?'(반전)':''} ${c.forced?'(선택한 피스에 맞춤)':Math.round(c.iou*100)+'%'}`).join(', ');
     msg(`피스별 PSD ${r.res.length}/${piece.length}개 연결: ${lst}`+(r.miss.length?` · 못 찾음: ${r.miss.map(e=>e.f.name).join(', ')} (피스 선택 후 다시 시도하거나 모양 확인)`:'')+(bad.length?' · 오류: '+bad.join(' / '):''));}
   else if(bad.length)msg('오류: '+bad.join(' / '));};}
 
 // front/back roles for pieces and file names
-function fileRole(n){n=n.replace(/\.psd$/i,'');const pocket=/포켓|주머니|pocket|pkt|pk/i.test(n);let side=null;if(/뒷|뒤|back|bk|후/i.test(n))side='back';else if(/앞|front|fr|착/i.test(n))side='front';return {side,pocket};}
+function fileRole(n){n=n.replace(/\.ps[db]$/i,'');const pocket=/포켓|주머니|pocket|pkt|pk/i.test(n);let side=null;if(/뒷|뒤|back|bk|후/i.test(n))side='back';else if(/앞|front|fr|착/i.test(n))side='front';return {side,pocket};}
 function pieceRole(p){const b=B(p);if(b._role&&b._roleN===S.bases.length)return b._role;const nm=b.name||'';let side=null,sure=false,pocket=/포켓|주머니|pocket|코인/i.test(nm),psure=pocket;
   if(/뒷|뒤|back/i.test(nm)){side='back';sure=true;}else if(/앞|front/i.test(nm)||/코인/.test(nm)){side='front';sure=true;}
   if(!side&&!pocket){// jeans-like: two long leg pieces of similar size → bigger one is the back (weak guess)
@@ -2262,7 +2262,7 @@ async function gradeWarpItem(c,M,p,face,fb){const e=c.e;
   {const fc=p.fill||'#ff00ff';const r2=parseInt(fc.slice(1,3),16),g2=parseInt(fc.slice(3,5),16),b2=parseInt(fc.slice(5,7),16);const id=g.getImageData(0,0,cw,ch),dd=id.data;for(let i=0;i<dd.length;i+=4){if(Math.abs(dd[i]-r2)<14&&Math.abs(dd[i+1]-g2)<14&&Math.abs(dd[i+2]-b2)<14)dd[i+3]=0;}g.putImageData(id,0,0);}
   try{const F=document.createElement('canvas');F.width=cw;F.height=ch;const fg=F.getContext('2d',{willReadFrequently:true});const id=g.getImageData(0,0,cw,ch);const dd=id.data;for(let i=3;i<dd.length;i+=4)dd[i]=dd[i]>8?255:0;fg.putImageData(id,0,0);mirrorFillFast(F,2,2);fg.drawImage(cv,0,0);g.clearRect(0,0,cw,ch);g.drawImage(F,0,0);}catch(err){}
   const aid=uid();const As=lazyAsset(cv,e.f.name);S.assets[aid]=As;IMG[aid]=cv;await new Promise(r=>cv.toBlob(bl=>{if(bl)As.url=URL.createObjectURL(bl);r();},'image/png'));
-  const it={id:uid(),type:'img',n:p.art.filter(x=>x.type==='img').length+1,name:'그레이딩 '+e.f.name.replace(/\.psd$/i,''),asset:aid,rot:0,op:1,flip:false,tile:false,vis:true,
+  const it={id:uid(),type:'img',n:p.art.filter(x=>x.type==='img').length+1,name:'그레이딩 '+e.f.name.replace(/\.ps[db]$/i,''),asset:aid,rot:0,op:1,flip:false,tile:false,vis:true,
     s:cw*M.sc/c.sx,hs:ch*M.sc/c.sy,x:(M.sc*(x0+cw/2)-c.tx)/c.sx,y:(M.sc*(y0+ch/2)-c.ty)/c.sy};
   const pins=[];const K=48;for(let k=0;k<K;k++){const i=Math.round(k*N/K)%N;const sp=S1[(i+bs)%N];pins.push({u:sp[0]-x0,v:sp[1]-y0,x:T1[i][0],y:T1[i][1],c:1});}
   it.warp={pins,bake:null,sim:true};p.art.forEach(x=>x.vis=false);p.art.push(it);c.graded=true;return true;}
@@ -2270,8 +2270,8 @@ async function importGradePSDs(files){if(!S.pieces.length){msg('먼저 패턴(EM
   for(const f of files){msg('PSD 읽는 중… '+f.name);await new Promise(r=>setTimeout(r,10));try{ent.push({f,psd:await readPSD(await f.arrayBuffer())});}catch(e){bad.push(f.name+': '+e.message);}}
   if(!ent.length){msg('오류: '+bad.join(' / '));return;}pushUndo();let r;try{r=await importPiecePSDs(ent,{grade:true});}catch(err){msg('그레이딩 중 오류: '+(err&&err.message||err));return;}
   S.mk.tex=null;renderAll();if(S.view==='marker')renderMarker();
-  msg(`그레이딩 적용 ${r.res.length}/${ent.length}: `+r.res.map(c=>`${c.e.f.name.replace(/\.psd$/i,'')}→${B(c.p).name}${c.p.mir?'(반전)':''}`).join(', ')+(r.miss.length?' · 못 찾음: '+r.miss.map(e=>e.f.name).join(', '):'')+' · 🧷 퍼펫 워프로 미세조정 가능');}
-(function(){const inp=document.createElement('input');inp.type='file';inp.accept='.psd';inp.multiple=true;inp.hidden=true;inp.id='gradeIn';document.body.appendChild(inp);
+  msg(`그레이딩 적용 ${r.res.length}/${ent.length}: `+r.res.map(c=>`${c.e.f.name.replace(/\.ps[db]$/i,'')}→${B(c.p).name}${c.p.mir?'(반전)':''}`).join(', ')+(r.miss.length?' · 못 찾음: '+r.miss.map(e=>e.f.name).join(', '):'')+' · 🧷 퍼펫 워프로 미세조정 가능');}
+(function(){const inp=document.createElement('input');inp.type='file';inp.accept='.psd,.psb';inp.multiple=true;inp.hidden=true;inp.id='gradeIn';document.body.appendChild(inp);
   inp.onchange=e=>{const fs=[...e.target.files];e.target.value='';if(fs.length)importGradePSDs(fs);};
   const dd=document.querySelector('#menubar .dd');if(dd){const b=document.createElement('button');b.textContent='다른 사이즈 도안(PSD) 그레이딩해서 적용…';b.onclick=ev=>{ev.stopPropagation();document.querySelectorAll('#menubar .mi.open').forEach(x=>x.classList.remove('open'));inp.click();};const hr=dd.querySelector('hr');dd.insertBefore(b,hr);}})();
 
@@ -2401,7 +2401,7 @@ async function ycFromPSD(f){const psd=await readPSD(await f.arrayBuffer());const
   let eff=null,pieces=0;const lay=psd.layers.filter(L=>!L.isGroup&&!L.hidden&&L.w>0&&L.h>0&&!YC_SKIP.test(L.name)&&!(L.path||[]).some(n=>YC_SKIP.test(n)));
   if(lay.length){const save=psd.ds;psd.ds=Math.min(1,700/Math.max(W,H));const m=psdCanvasOf(psd,L=>lay.includes(L));psd.ds=save;if(m){const d=m.getContext('2d').getImageData(0,0,m.width,m.height).data;let n=0;for(let i=3;i<d.length;i+=4)if(d[i]>100)n++;eff=n/(m.width*m.height);}pieces=lay.length;}
   else{const d=g.getImageData(0,0,tw,th).data;const bg=[d[0],d[1],d[2]];let n=0;for(let i=0;i<d.length;i+=4)if(Math.abs(d[i]-bg[0])+Math.abs(d[i+1]-bg[1])+Math.abs(d[i+2]-bg[2])>40)n++;eff=n/(tw*th);}
-  return {name:f.name.replace(/\.psd$/i,''),thumb:c,wMM:W/dpi*25.4,lMM:H/dpi*25.4,eff,pieces,dpi,rot:false};}
+  return {name:f.name.replace(/\.ps[db]$/i,''),thumb:c,wMM:W/dpi*25.4,lMM:H/dpi*25.4,eff,pieces,dpi,rot:false};}
 async function ycCurrent(){const R=S.mk.result;if(!R)return null;const v=S.view;S.view='marker';let c=null;try{const plan=exportPlan('all');await preloadAssets();const dpi=Math.max(5,Math.min(40,900/(R.len/25.4)));c=fullCanvas(plan,dpi,true);}catch(e){}finally{S.view=v;}
   return {name:'현재 마카 · '+S.name,thumb:c,wMM:R.W,lMM:R.len,eff:R.eff,pieces:R.placed.length,cur:true,rot:false};}
 function ycRender(){const el=$('ycView');if(!el)return;const L=S.yc;const yd=mm=>mm/914.4,inch=mm=>mm/25.4;
@@ -2420,13 +2420,13 @@ function ycRender(){const el=$('ycView');if(!el)return;const L=S.yc;const yd=mm=
   #ycCards{flex:1;display:flex;gap:14px;overflow:auto;padding:14px;align-items:flex-start}.yccard{background:#1b1b1b;border:1px solid #333;border-radius:10px;padding:10px;min-width:220px;color:#ddd;font-size:12px}.yccard.cur{border-color:#1e5bff}
   .ych{display:flex;gap:4px;align-items:center;margin-bottom:8px}.ych b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}.ycimg canvas{display:block;margin:0 auto;border:1px solid #444;background:#f6f4ef}.ycst{margin-top:8px;line-height:1.6}.ycst .big{font-size:20px;font-weight:700;color:#fff}`;document.head.appendChild(st);
   const v=document.createElement('div');v.id='ycView';v.innerHTML=`<div class="bar"><b style="font-size:15px">📏 요척 비교</b><button class="mini" id="ycAdd">마카 PSD 추가…</button><button class="mini" id="ycCur">현재 마카 추가</button><button class="mini" id="ycClr">모두 비우기</button><span id="ycSum" style="margin-left:12px;color:#9cf"></span><span style="flex:1"></span><button class="mini" id="ycClose">닫기 ✕</button></div><div id="ycCards"></div>`;document.body.appendChild(v);
-  const inp=document.createElement('input');inp.type='file';inp.accept='.psd';inp.multiple=true;inp.hidden=true;inp.id='ycIn';document.body.appendChild(inp);
+  const inp=document.createElement('input');inp.type='file';inp.accept='.psd,.psb';inp.multiple=true;inp.hidden=true;inp.id='ycIn';document.body.appendChild(inp);
   inp.onchange=async e=>{const fs=[...e.target.files];e.target.value='';for(const f of fs){msg('요척 읽는 중… '+f.name);await new Promise(r=>setTimeout(r,10));try{S.yc.push(await ycFromPSD(f));ycRender();}catch(err){msg(f.name+': '+(err&&err.message||err));}}msg(`요척 ${S.yc.length}개 비교 중`);};
   v.querySelector('#ycAdd').onclick=()=>inp.click();v.querySelector('#ycCur').onclick=async()=>{if(!S.mk.result){msg('먼저 마카를 생성하세요');return;}msg('현재 마카 그리는 중…');S.yc=S.yc.filter(x=>!x.cur);const c=await ycCurrent();if(c){S.yc.unshift(c);ycRender();msg('현재 마카 추가');}};
   v.querySelector('#ycClr').onclick=()=>{S.yc=[];ycRender();};v.querySelector('#ycClose').onclick=()=>{v.style.display='none';};
   window.openYC=async()=>{v.style.display='flex';if(S.mk.result&&!S.yc.some(x=>x.cur)){const c=await ycCurrent();if(c)S.yc.unshift(c);}ycRender();};
   const mb=$('menubar');if(mb){const t=document.createElement('div');t.className='mi';t.innerHTML='<span class="mt">요척</span>';t.onclick=e=>{e.stopPropagation();openYC();};const items=mb.querySelectorAll('.mi');const last=items[items.length-1];last.after(t);}
-  addEventListener('dragover',e=>{if(v.style.display==='flex')e.preventDefault();},true);addEventListener('drop',e=>{if(v.style.display!=='flex')return;const fs=[...(e.dataTransfer.files||[])].filter(f=>/\.psd$/i.test(f.name));if(!fs.length)return;e.preventDefault();e.stopImmediatePropagation();(async()=>{for(const f of fs){try{S.yc.push(await ycFromPSD(f));ycRender();}catch(err){msg(f.name+': '+err.message);}}})();},true);})();
+  addEventListener('dragover',e=>{if(v.style.display==='flex')e.preventDefault();},true);addEventListener('drop',e=>{if(v.style.display!=='flex')return;const fs=[...(e.dataTransfer.files||[])].filter(f=>/\.ps[db]$/i.test(f.name));if(!fs.length)return;e.preventDefault();e.stopImmediatePropagation();(async()=>{for(const f of fs){try{S.yc.push(await ycFromPSD(f));ycRender();}catch(err){msg(f.name+': '+err.message);}}})();},true);})();
 
 {S.brush.tip=S.brush.tip||'hard';S.brush.blend=S.brush.blend||'normal';const bt=$('btip'),bb=$('bblend');bb.innerHTML=BLENDS.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');bt.value=S.brush.tip;bb.value=S.brush.blend;
   bt.onchange=()=>{if(S.tool==='brush')S.brush.tip=bt.value;msg('브러시 모양: '+(bt.value==='soft'?'부드러운 원':'선명한 원'));};bb.onchange=()=>{S.brush.blend=bb.value;msg('브러시 블렌딩: '+bb.options[bb.selectedIndex].text);};}
@@ -2752,7 +2752,7 @@ function splitPSDPieces(e){let art;try{art=psdArtFull(e.psd);}catch(err){return 
     // keep only this component (other pieces' edges inside the crop are removed)
     const mk=document.createElement('canvas');mk.width=gw;mk.height=gh;const mg=mk.getContext('2d');const mi=mg.createImageData(gw,gh);for(let i=0;i<gw*gh;i++)if(lab[i]===cp.id)mi.data[i*4+3]=255;mg.putImageData(mi,0,0);
     cg.globalCompositeOperation='destination-in';cg.imageSmoothingEnabled=true;cg.drawImage(mk,X0*s,Y0*s,(X1-X0)*s,(Y1-Y0)*s,0,0,cc.width,cc.height);
-    const nm=e.f.name.replace(/\.psd$/i,'')+` #${k+1}`;return {f:{name:nm+'.psd'},psd:e.psd,preArt:cc};});}
+    const nm=e.f.name.replace(/\.ps[db]$/i,'')+` #${k+1}`;return {f:{name:nm+'.psd'},psd:e.psd,preArt:cc};});}
 // ---------- mod38: 선명하게 (언샤프 마스크) — 선택한 도안 레이어 ----------
 function unsharp(src,dst,amt,rad,thr){const W=src.width,H=src.height;const b=document.createElement('canvas');b.width=W;b.height=H;const bg=b.getContext('2d',{willReadFrequently:true});bg.filter=`blur(${rad}px)`;bg.drawImage(src,0,0);
   const S0=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,B0=bg.getImageData(0,0,W,H).data;const g=dst.getContext('2d');const out=g.createImageData(W,H),O=out.data;const k=amt/100;
@@ -2944,5 +2944,5 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 // 앱으로 열린 파일(.json/.emf/.ai/.psd) 받기
 if('launchQueue' in window)launchQueue.setConsumer(async p=>{if(!p.files||!p.files.length)return;const hs=p.files;const fs=[];for(const h of hs)fs.push(await h.getFile());
   const wait=()=>new Promise(r=>{const t=setInterval(()=>{if(typeof handleFiles==='function'){clearInterval(t);r();}},50);});await wait();
-  const psd=fs.filter(f=>/\.psd$/i.test(f.name)),rest=fs.filter(f=>!/\.psd$/i.test(f.name));if(rest.length)await handleFiles(rest,hs.filter((h,i)=>!/\.psd$/i.test(fs[i].name)));if(psd.length&&typeof importPSDs==='function')importPSDs(psd);});
+  const psd=fs.filter(f=>/\.ps[db]$/i.test(f.name)),rest=fs.filter(f=>!/\.ps[db]$/i.test(f.name));if(rest.length)await handleFiles(rest,hs.filter((h,i)=>!/\.ps[db]$/i.test(fs[i].name)));if(psd.length&&typeof importPSDs==='function')importPSDs(psd);});
 </script><script>{const b=document.createElement('button');b.className='mbtn';b.textContent='PC 버전';b.onclick=()=>location.href='index.html?desktop=1';const mb=document.getElementById('menubar');if(mb)mb.appendChild(b);}</script></body></html>

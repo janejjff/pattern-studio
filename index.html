@@ -1163,7 +1163,7 @@ function layerRec(L,chans){const asc=(L.name.replace(/[^\x20-\x7e]/g,'')||'layer
   const nm=L.name;const lu=new Uint8Array(4+2*nm.length);lu.set(u32(nm.length),0);for(let i=0;i<nm.length;i++){const c=nm.charCodeAt(i);lu[4+2*i]=c>>8;lu[5+2*i]=c&255;}
   const luni=[strB('8BIM'),strB('luni'),u32(lu.length),lu];if(L.sect)luni.push(strB('8BIM'),strB('lsct'),u32(4),u32(L.sect));const extraLen=4+4+pas.length+12+lu.length+(L.sect?16:0);
   const parts=[i32(L.top),i32(L.left),i32(L.top+L.h),i32(L.left+L.w),u16(chans.length)];for(const [id,c] of chans){parts.push(u16(id&0xffff),u32(c.size));}
-  parts.push(strB('8BIM'),strB('norm'),new Uint8Array([L.opacity==null?255:L.opacity,L.clip?1:0,L.hidden?2:0,0]),u32(extraLen),u32(0),u32(0),pas,...luni);return parts;}
+  parts.push(strB('8BIM'),strB(psdBlendKey(L.blend)),new Uint8Array([L.opacity==null?255:L.opacity,L.clip?1:0,L.hidden?2:0,0]),u32(extraLen),u32(0),u32(0),pas,...luni);return parts;}
 function psdGroup(name,arr){return arr.length?[{name:'</Layer group>',sect:3,top:0,left:0,w:0,h:0,rows:()=>({same:true,key:0})},...arr,{name,sect:1,top:0,left:0,w:0,h:0,rows:()=>({same:true,key:0})}]:[];}
 function solidLayer(name,top,left,w,h,rgb,hidden){return {name,top,left,w,h,hidden,rows:(c,y,row)=>{row.fill(c===3?255:rgb[c]);return {same:true,key:c};}};}
 function imageLayer(name,top,left,w,h,data){return {name,top,left,w,h,rows:(c,y,row)=>{const o=y*w*4+c;for(let x=0;x<w;x++)row[x]=data[o+x*4];return null;}};}
@@ -2003,6 +2003,7 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
       c.iou=best;c.sx=sx;c.sy=sy;c.tx=tx;c.ty=ty;M=M2;c._Msc=M2.sc;}
     else{c.sx=c.sy=c.s;}
     if(opt.grade&&!c.forced&&M.src){if(await gradeWarpItem(c,M,p,face,fb))continue;}
+    if(!opt.grade&&S.psdLayers!==false&&await placePSDLayers(c,e,p,M,face,fb))continue;
     // grid px = M.sc * art px ; grid = s*local + t  => local = (M.sc*px - t)/s
     const k=M.sc/Math.sqrt(c.sx*c.sy);const d=Math.min(12,Math.max(3,1/k));const cw=Math.ceil((fb[2]-fb[0])*d),ch=Math.ceil((fb[3]-fb[1])*d);if(cw*ch>40e6)continue;
     const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d',{willReadFrequently:true});
@@ -2765,6 +2766,37 @@ async function vintageUI(){const p=cur();const sel=selArts().filter(x=>!x.it.loc
   $('vinOk').onclick=()=>close(true);$('vinX').onclick=()=>close(false);}
 {const mv=document.querySelector('#menubar [data-m="mergeVis"]');if(mv){const b=document.createElement('button');b.textContent='빈티지 데미지… (갈라짐·빛바램·마모)';b.onclick=ev=>{ev.stopPropagation();document.querySelectorAll('#menubar .mi.open').forEach(x=>x.classList.remove('open'));vintageUI();};mv.after(b);}}
 {const _rl=renderLayers;renderLayers=function(){_rl.apply(this,arguments);const mg=document.getElementById('lySharp');if(mg&&!document.getElementById('lyVin')){const b=document.createElement('button');b.id='lyVin';b.className=mg.className;b.textContent='빈티지';b.title='프린트 갈라짐·빛바램·마모';b.onclick=()=>vintageUI();mg.after(b);}};}
+
+// ---------- mod40: PSD 레이어 살려서 적용 — 레이어 이름·순서·불투명도·혼합모드·숨김 그대로 ----------
+S.psdLayers=S.psdLayers!==false;
+async function placePSDLayers(c,e,p,M,face,fb){const psd=e.psd;const Ls=psd.layers||[];const ds=psd.ds||1;
+  const art=Ls.map((L,i)=>({L,i})).filter(({L})=>!L.isGroup&&!L.clip&&L.w>0&&L.h>0&&!isLineL(L)&&!isBgL(L));if(art.length<2)return false;
+  const k=M.sc/Math.sqrt(c.sx*c.sy);const d=Math.min(12,Math.max(3,1/k));
+  // art px (ds 적용된 캔버스 좌표) → 피스 mm
+  const toL=(X,Y)=>[(M.sc*X-c.tx)/c.sx,(M.sc*Y-c.ty)/c.sy];const items=[];let skipped=0,adj=0;
+  p.art.forEach(x=>x.vis=false);
+  for(const {L,i} of art){
+    const clips=[];for(let j=i+1;j<Ls.length&&Ls[j].clip&&!Ls[j].isGroup;j++)if(Ls[j].w>0&&Ls[j].h>0)clips.push(Ls[j]);
+    const a0=toL(L.left*ds,L.top*ds),a1=toL((L.left+L.w)*ds,(L.top+L.h)*ds);
+    const x0=Math.max(fb[0],Math.min(a0[0],a1[0])),y0=Math.max(fb[1],Math.min(a0[1],a1[1])),x1=Math.min(fb[2],Math.max(a0[0],a1[0])),y1=Math.min(fb[3],Math.max(a0[1],a1[1]));
+    if(x1-x0<0.5||y1-y0<0.5){skipped++;continue;}
+    const cw=Math.ceil((x1-x0)*d),ch=Math.ceil((y1-y0)*d);if(cw*ch>40e6){skipped++;continue;}
+    let src=psdLayerCanvas(L);
+    if(clips.length){const t=document.createElement('canvas');t.width=src.width;t.height=src.height;const tg=t.getContext('2d');tg.drawImage(src,0,0);tg.setTransform(ds,0,0,ds,-L.left*ds,-L.top*ds);
+      for(const C of clips){if(C.hidden)continue;tg.globalCompositeOperation='source-atop';tg.globalAlpha=C.opacity/255;tg.drawImage(psdLayerCanvas(C),C.left,C.top,C.w,C.h);}src=t;}
+    const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';
+    g.setTransform(d*M.sc/c.sx,0,0,d*M.sc/c.sy,d*(-c.tx/c.sx-x0),d*(-c.ty/c.sy-y0));g.drawImage(src,L.left*ds,L.top*ds,L.w*ds,L.h*ds);
+    g.globalCompositeOperation='destination-in';g.setTransform(d,0,0,d,-d*x0,-d*y0);pathCtx(g,face);g.fill();g.globalCompositeOperation='source-over';g.setTransform(1,0,0,1,0,0);
+    {const dd=g.getImageData(0,0,cw,ch).data;let any=false;for(let q=3;q<dd.length;q+=64)if(dd[q]){any=true;break;}if(!any){skipped++;continue;}}
+    const aid=uid();const A=lazyAsset(cv,L.name||'layer');S.assets[aid]=A;IMG[aid]=cv;A.url=await new Promise(r=>cv.toBlob(bl=>r(bl?URL.createObjectURL(bl):cv.toDataURL()),'image/png'));
+    const grp=(L.path||[]).filter(Boolean);const nm=(grp.length?grp.join(' / ')+' / ':'')+(L.name||'레이어');
+    items.push({id:uid(),type:'paint',n:p.art.filter(x=>x.type==='paint').length+items.length+1,name:nm,asset:aid,x:x0,y:y0,w:x1-x0,h:y1-y0,op:(L.opacity??255)/255,flip:false,vis:!L.hidden&&!(L.path||[]).some(n=>n&&psd.layers.some(G=>G.isGroup&&G.name===n&&G.hidden)),blend:PSD_BLEND[L.blend]||'normal',psdLayer:true});
+    if(items.length%4===0){msg(`PSD 레이어 적용 중… ${items.length}/${art.length}`);await new Promise(r=>setTimeout(r,0));}}
+  adj=Ls.filter(L=>!L.isGroup&&!(L.w>0&&L.h>0)&&!isLineL(L)&&!isBgL(L)).length;
+  if(!items.length)return false;p.art.push(...items);S.art=items[items.length-1].id;
+  e._layerNote=`${items.length}개 레이어`+(adj?` · 조정 레이어 ${adj}개는 픽셀이 없어 빠짐`:'');msg(`${e.f.name}: PSD 레이어 ${e._layerNote} 그대로 적용`);return true;}
+{const mv=document.querySelector('#menubar [data-m="mergeVis"]');const host=document.querySelector('#menubar [data-m="psd"]')||mv;if(host){const b=document.createElement('button');const upd=()=>b.textContent=(S.psdLayers?'☑':'☐')+' PSD 불러올 때 레이어 살리기';upd();b.onclick=ev=>{ev.stopPropagation();S.psdLayers=!S.psdLayers;upd();msg(S.psdLayers?'PSD 레이어를 살려서 적용해요':'PSD를 한 장으로 합쳐서 적용해요');};host.after(b);}}
+function psdBlendKey(b){if(!b)return 'norm';if(b.length===4&&!/^[a-z]+-/.test(b)&&b!=='hue'&&b!=='color')return b;for(const k in PSD_BLEND)if(PSD_BLEND[k]===b)return k;return 'norm';}
 </script><script>
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 // 앱으로 열린 파일(.json/.emf/.ai/.psd) 받기

@@ -2775,4 +2775,21 @@ if('launchQueue' in window)launchQueue.setConsumer(async p=>{if(!p.files||!p.fil
 // 데스크톱 앱(Electron)에서 더블클릭으로 연 파일 받기
 if(window.native&&native.pending)native.pending().then(async list=>{if(!list||!list.length)return;const fs=list.map(x=>new File([x.data],x.name));const psd=fs.filter(f=>/\.psd$/i.test(f.name)),rest=fs.filter(f=>!/\.psd$/i.test(f.name));if(rest.length)await handleFiles(rest);if(psd.length)importPSDs(psd);});
 if(window.native&&native.onOpen)native.onOpen(async x=>{const f=new File([x.data],x.name);if(/\.psd$/i.test(f.name))importPSDs([f]);else handleFiles([f]);});
+
+// 데스크톱 앱: 파일 메뉴에 '업데이트 확인' (현재 버전 표시, 받은 새 버전 바로 적용)
+if(window.native&&native.checkUpdate)(async()=>{
+  const dd=document.querySelector('#menubar .mi .dd');if(!dd)return;
+  const hr=document.createElement('hr'),b=document.createElement('button');b.id='psUpd';dd.append(hr,b);
+  let ver='';try{ver=await native.version();}catch(e){}
+  let st={state:'idle'};
+  const show=()=>{b.textContent=st.state==='ready'?`지금 재시작해서 ${st.version} 적용`:st.state==='downloading'?`새 버전 ${st.version||''} 받는 중… ${st.percent||0}%`:st.state==='checking'?'업데이트 확인 중…':`업데이트 확인 · 현재 ${ver}`;};
+  show();
+  native.onUpdate(x=>{st=x;show();if(x.state==='latest'&&b._asked){b._asked=false;msg('지금이 최신 버전이에요 ('+ver+')');}if(x.state==='error'&&b._asked){b._asked=false;msg('업데이트 확인 실패: '+(x.message||''));}});
+  b.onclick=async ev=>{ev.stopPropagation();document.querySelectorAll('#menubar .mi.open').forEach(x=>x.classList.remove('open'));
+    if(st.state==='ready'){msg('재시작해서 새 버전을 적용합니다…');native.installUpdate();return;}
+    b._asked=true;const r=await native.checkUpdate();if(r){st=r;show();
+      if(r.state==='unsupported'){b._asked=false;msg('설치 없이 쓰는 버전(portable)은 자동 업데이트가 안 돼요. 설치형을 받아 주세요.');}
+      else if(r.state==='latest'){b._asked=false;msg('지금이 최신 버전이에요 ('+ver+')');}
+      else if(r.state==='ready'){b._asked=false;msg('새 버전 '+r.version+' 준비됨 — 파일 메뉴에서 바로 적용할 수 있어요');}}};
+})();
 </script></body></html>

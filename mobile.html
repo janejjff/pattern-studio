@@ -438,15 +438,15 @@ const posT=p=>`translate(${n2(p.x)} ${n2(p.y)})`;
 function artSVG0(p,exp){const b=B(p);let o='';
   for(const it of p.art){if(!it.vis)continue;
     if(S.warp&&S.warp.it===it.id&&!exp)continue;
-    if(it.type==='img'&&it.warp&&it.warp.pins.length){const bk=ensureBake(it);if(!bk)continue;const A2=S.assets[bk.asset];o+=`<image href="${exp?A2.data:A2.url}" ${exp?`xlink:href="${A2.data}" `:''}x="${n2(bk.x)}" y="${n2(bk.y)}" width="${n2(bk.w)}" height="${n2(bk.h)}" opacity="${it.op}" preserveAspectRatio="none"/>`;continue;}
+    if(it.type==='img'&&it.warp&&it.warp.pins.length){const bk=ensureBake(it);if(!bk)continue;const A2=S.assets[bk.asset];o+=`<image href="${exp?A2.data:purl(A2,bk.asset)}" ${exp?`xlink:href="${A2.data}" `:''}x="${n2(bk.x)}" y="${n2(bk.y)}" width="${n2(bk.w)}" height="${n2(bk.h)}" opacity="${it.op}" preserveAspectRatio="none"/>`;continue;}
     if(it.type==='img'){const a=S.assets[it.asset];if(!a)continue;const ar=a.h/a.w;
-      if(!it.tile){const h=it.hs||it.s*ar;o+=`<g transform="translate(${n2(it.x)} ${n2(it.y)}) rotate(${n2(it.rot)}) scale(${it.flip?-1:1} ${it.flipV?-1:1})" opacity="${it.op}"><image href="${exp?a.data:a.url}" ${exp?`xlink:href="${a.data}" `:''}x="${n2(-it.s/2)}" y="${n2(-h/2)}" width="${n2(it.s)}" height="${n2(h)}" preserveAspectRatio="none"/></g>`;}
+      if(!it.tile){const h=it.hs||it.s*ar;o+=`<g transform="translate(${n2(it.x)} ${n2(it.y)}) rotate(${n2(it.rot)}) scale(${it.flip?-1:1} ${it.flipV?-1:1})" opacity="${it.op}"><image href="${exp?a.data:purl(a,it.asset)}" ${exp?`xlink:href="${a.data}" `:''}x="${n2(-it.s/2)}" y="${n2(-h/2)}" width="${n2(it.s)}" height="${n2(h)}" preserveAspectRatio="none"/></g>`;}
       else{const tw=Math.max(2,it.tileS),th=tw*ar,R=Math.hypot(b.w,b.h)+S.off*2+Math.hypot(it.x-b.w/2,it.y-b.h/2);
         let nx=Math.ceil(R/tw)+1,ny=Math.ceil(R/th)+1;while((2*nx+1)*(2*ny+1)>4000){nx=Math.ceil(nx*0.8);ny=Math.ceil(ny*0.8);}
         let u='';for(let j=-ny;j<=ny;j++)for(let i=-nx;i<=nx;i++){const X=i*tw-tw/2,Y=j*th-th/2;
-          u+=exp?`<use href="#A_${it.asset}" xlink:href="#A_${it.asset}" transform="translate(${n2(X)} ${n2(Y)}) scale(${n2(tw)} ${n2(th)})"/>`:`<image href="${a.url}" x="${n2(X)}" y="${n2(Y)}" width="${n2(tw)}" height="${n2(th)}" preserveAspectRatio="none"/>`;}
+          u+=exp?`<use href="#A_${it.asset}" xlink:href="#A_${it.asset}" transform="translate(${n2(X)} ${n2(Y)}) scale(${n2(tw)} ${n2(th)})"/>`:`<image href="${purl(a,it.asset)}" x="${n2(X)}" y="${n2(Y)}" width="${n2(tw)}" height="${n2(th)}" preserveAspectRatio="none"/>`;}
         o+=`<g transform="translate(${n2(it.x)} ${n2(it.y)}) rotate(${n2(it.rot)}) scale(${it.flip?-1:1} ${it.flipV?-1:1})" opacity="${it.op}">${u}</g>`;}}
-    else if(it.type==='paint'){const A=S.assets[it.asset];if(!A)continue;const im=`<image href="${exp?A.data:A.url}" ${exp?`xlink:href="${A.data}" `:''}width="${n2(it.w)}" height="${n2(it.h)}" preserveAspectRatio="none"/>`;
+    else if(it.type==='paint'){const A=S.assets[it.asset];if(!A)continue;const im=`<image href="${exp?A.data:purl(A,it.asset)}" ${exp?`xlink:href="${A.data}" `:''}width="${n2(it.w)}" height="${n2(it.h)}" preserveAspectRatio="none"/>`;
       o+=`<g transform="translate(${n2(it.flip?it.x+it.w:it.x)} ${n2(it.y)}) scale(${it.flip?-1:1} ${it.flipV?-1:1})" opacity="${it.op}">${im}</g>`;}
     else if(it.type==='stroke'&&it.pts.length){const d=it.pts.length===1?`M${n2(it.pts[0][0])} ${n2(it.pts[0][1])}l0.01 0`:'M'+it.pts.map(q=>n2(q[0])+' '+n2(q[1])).join('L');
       const sf=it.soft?`<filter id="sf_${it.id}" filterUnits="userSpaceOnUse" x="-1e5" y="-1e5" width="2e5" height="2e5"><feGaussianBlur stdDeviation="${n2(it.w*0.18)}"/></filter>`:'';
@@ -1026,6 +1026,15 @@ function dab(dg,w){const {p,it,pc,dp,comp}=dg;const sp=S.pieces.find(q=>q.id===c
 function nativeD(p){let d=CLONE_D;if(!p)return d;for(const it of p.art){if(!it.vis||!it.asset)continue;const A=S.assets[it.asset]||{};const c=IMG[it.asset];const w=(c&&c.width)||A.w;if(!w)continue;
   const mm=it.type==='paint'?it.w:(it.s||0);if(mm>0)d=Math.max(d,w/mm);}return Math.min(12,d);}
 function cloneUp(){const dg=drag;drag=null;if(!dg.ready){dg.pending=true;return;}finishClone(dg);}
+// 화면 표시용 축소본: 큰 도안(실사이즈 PSD 등)을 매번 원본 해상도로 그리면 렉 → 화면엔 축소본, 내보내기는 원본 그대로
+const PURL_MAX=5e6;let _purlT=0;
+function purl(A,id){if(!A)return '';if(!A.url)return A.url;if(A.purl&&A._pfor===A.url)return A.purl;
+  if(A.w*A.h<=PURL_MAX)return A.url;
+  if(A._pbusy!==A.url){const src=IMG[id];if(src&&(src.getContext||src.naturalWidth)){A._pbusy=A.url;const want=A.url;
+    setTimeout(()=>{try{const sw=src.width||src.naturalWidth,sh=src.height||src.naturalHeight,k=Math.sqrt(PURL_MAX/(sw*sh));const c=document.createElement('canvas');c.width=Math.max(1,Math.round(sw*k));c.height=Math.max(1,Math.round(sh*k));
+      const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(src,0,0,c.width,c.height);
+      c.toBlob(b=>{if(!b||A.url!==want)return;if(A.purl)URL.revokeObjectURL(A.purl);A.purl=URL.createObjectURL(b);A._pfor=want;clearTimeout(_purlT);_purlT=setTimeout(()=>{if(typeof renderAll==='function')renderAll();},60);},'image/webp',0.92);}catch(e){}},0);}}
+  return A.url;}
 function lazyAsset(c,name){const A={url:'',w:c.width,h:c.height,name};let _d=null;Object.defineProperty(A,'data',{enumerable:true,get(){return _d||(_d=c.toDataURL('image/png'));},set(v){_d=v;}});return A;}
 function finishClone(dg){const id=uid();const c=dg.pc;S.assets[id]=lazyAsset(c,'clone');IMG[id]=c;
   commitCanvas(S.assets[id],c,()=>{dg.it.asset=id;if(S.cloneLive===dg)S.cloneLive=null;renderItem(dg.p,dg.it);renderPanels();drawWarp();});}

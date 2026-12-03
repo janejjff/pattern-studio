@@ -1205,22 +1205,24 @@ function renderBlkPanel(){const el=$('mkBlkPanel');if(!el)return;const b=S.mk.bl
 function packRow(src,n,out,o){let i=0;const st0=o;while(i<n){let j=i+1;while(j<n&&j-i<128&&src[j]===src[i])j++;
     if(j-i>=3){out[o++]=(257-(j-i))&255;out[o++]=src[i];i=j;}
     else{let k=i;while(k<n&&k-i<128){if(k+2<n&&src[k]===src[k+1]&&src[k]===src[k+2])break;k++;}if(k===i)k=i+1;out[o++]=k-i-1;for(let m=i;m<k;m++)out[o++]=src[m];i=k;}}return o-st0;}
-function encChannel(rowFn,w,h){const counts=new Uint8Array(2*h),parts=[];const row=new Uint8Array(w),buf=new Uint8Array(w*2+16);let total=0;let lastKey=null,lastEnc=null;
-  for(let y=0;y<h;y++){const r=rowFn(y,row);if(r&&r.same&&lastEnc&&r.key===lastKey){parts.push(lastEnc);counts[2*y]=lastEnc.length>>8;counts[2*y+1]=lastEnc.length&255;total+=lastEnc.length;continue;}
-    const len=packRow(row,w,buf,0);const enc=buf.slice(0,len);if(r&&r.same){lastKey=r.key;lastEnc=enc;}parts.push(enc);counts[2*y]=len>>8;counts[2*y+1]=len&255;total+=len;}
-  return {size:2+2*h+total,parts:[new Uint8Array([0,1]),counts,...parts]};}
+let PSB=false;   // 30000px 넘으면 PSB(대형 문서)로 저장
+function u64(v){const hi=Math.floor(v/4294967296),lo=v>>>0;return new Uint8Array([(hi>>>24)&255,(hi>>>16)&255,(hi>>>8)&255,hi&255,(lo>>>24)&255,(lo>>>16)&255,(lo>>>8)&255,lo&255]);}
+function encChannel(rowFn,w,h){const cb=PSB?4:2,counts=new Uint8Array(cb*h),parts=[];const putC=(y,n)=>{if(PSB){counts[4*y]=n>>>24;counts[4*y+1]=(n>>>16)&255;counts[4*y+2]=(n>>>8)&255;counts[4*y+3]=n&255}else{counts[2*y]=n>>8;counts[2*y+1]=n&255}};const row=new Uint8Array(w),buf=new Uint8Array(w*2+16);let total=0;let lastKey=null,lastEnc=null;
+  for(let y=0;y<h;y++){const r=rowFn(y,row);if(r&&r.same&&lastEnc&&r.key===lastKey){parts.push(lastEnc);putC(y,lastEnc.length);total+=lastEnc.length;continue;}
+    const len=packRow(row,w,buf,0);const enc=buf.slice(0,len);if(r&&r.same){lastKey=r.key;lastEnc=enc;}parts.push(enc);putC(y,len);total+=len;}
+  return {size:2+cb*h+total,parts:[new Uint8Array([0,1]),counts,...parts]};}
 function u32(v){return new Uint8Array([(v>>>24)&255,(v>>>16)&255,(v>>>8)&255,v&255]);}
 function i32(v){return u32(v>>>0);}function u16(v){return new Uint8Array([(v>>8)&255,v&255]);}
 function strB(s){return new Uint8Array([...s].map(c=>c.charCodeAt(0)));}
 function layerRec(L,chans){const asc=(L.name.replace(/[^\x20-\x7e]/g,'')||'layer').slice(0,31);let pn=1+asc.length;const pad=(4-pn%4)%4;const pas=new Uint8Array(pn+pad);pas[0]=asc.length;for(let i=0;i<asc.length;i++)pas[1+i]=asc.charCodeAt(i);
   const nm=L.name;const lu=new Uint8Array(4+2*nm.length);lu.set(u32(nm.length),0);for(let i=0;i<nm.length;i++){const c=nm.charCodeAt(i);lu[4+2*i]=c>>8;lu[5+2*i]=c&255;}
   const luni=[strB('8BIM'),strB('luni'),u32(lu.length),lu];if(L.sect)luni.push(strB('8BIM'),strB('lsct'),u32(4),u32(L.sect));const extraLen=4+4+pas.length+12+lu.length+(L.sect?16:0);
-  const parts=[i32(L.top),i32(L.left),i32(L.top+L.h),i32(L.left+L.w),u16(chans.length)];for(const [id,c] of chans){parts.push(u16(id&0xffff),u32(c.size));}
+  const parts=[i32(L.top),i32(L.left),i32(L.top+L.h),i32(L.left+L.w),u16(chans.length)];for(const [id,c] of chans){parts.push(u16(id&0xffff),PSB?u64(c.size):u32(c.size));}
   parts.push(strB('8BIM'),strB(psdBlendKey(L.blend)),new Uint8Array([L.opacity==null?255:L.opacity,L.clip?1:0,L.hidden?2:0,0]),u32(extraLen),u32(0),u32(0),pas,...luni);return parts;}
 function psdGroup(name,arr){return arr.length?[{name:'</Layer group>',sect:3,top:0,left:0,w:0,h:0,rows:()=>({same:true,key:0})},...arr,{name,sect:1,top:0,left:0,w:0,h:0,rows:()=>({same:true,key:0})}]:[];}
 function solidLayer(name,top,left,w,h,rgb,hidden){return {name,top,left,w,h,hidden,rows:(c,y,row)=>{row.fill(c===3?255:rgb[c]);return {same:true,key:c};}};}
 function imageLayer(name,top,left,w,h,data){return {name,top,left,w,h,rows:(c,y,row)=>{const o=y*w*4+c;for(let x=0;x<w;x++)row[x]=data[o+x*4];return null;}};}
-async function buildPSD(W,H,layers,onProg,comp,dpi){const recs=[],chData=[];let i=0,nL=0;
+async function buildPSD(W,H,layers,onProg,comp,dpi){const recs=[],chData=[];let i=0,nL=0;PSB=W>30000||H>30000;
   const CM=S.psdMode==='cmyk';const icc=CM&&S.cmykICC?parseICC(S.cmykICC):null;const tb=CM?(S._r2c&&S._r2cIcc===S.cmykICC?S._r2c:(S._r2c=makeRgbToCmyk(icc),S._r2cIcc=S.cmykICC,S._r2c)):null;
   const cmykRows=(src,w)=>{const rr=new Uint8Array(w),gg=new Uint8Array(w),bb=new Uint8Array(w);return ch=>(y,row)=>{const a=src(0,y,rr),b=src(1,y,gg),c=src(2,y,bb);for(let x=0;x<w;x++)row[x]=tb(rr[x],gg[x],bb[x],ch);return (a&&a.same&&b&&b.same&&c&&c.same)?{same:true,key:'c'+ch}:null;};};
   for(const L of layers){const L2=typeof L==='function'?await L():L;if(!L2){i++;continue;}
@@ -1232,12 +1234,12 @@ async function buildPSD(W,H,layers,onProg,comp,dpi){const recs=[],chData=[];let 
   const mch=CM?[0,1,2,3].map(ch=>encChannel(cmykRows(compRow,W)(ch),W,H)):[0,1,2].map(c=>encChannel((y,row)=>compRow(c,y,row),W,H));const merged=[u16(1)];
   for(const ch of mch)merged.push(ch.parts[1]);for(const ch of mch)merged.push(...ch.parts.slice(2));
   let ir=[];if(dpi){const fx=Math.round(dpi*65536);ir=[strB('8BIM'),u16(0x03ED),new Uint8Array([0,0]),u32(16),u32(fx),u16(1),u16(1),u32(fx),u16(1),u16(1)];}if(CM&&S.cmykICC){const P2=S.cmykICC;ir.push(strB('8BIM'),u16(0x040F),new Uint8Array([0,0]),u32(P2.length),P2);if(P2.length%2)ir.push(new Uint8Array([0]));}const irLen=ir.reduce((s,x)=>s+x.length,0);
-  const head=[strB('8BPS'),u16(1),new Uint8Array(6),u16(CM?4:3),u32(H),u32(W),u16(8),u16(CM?4:3),u32(0),u32(irLen),...ir];
-  return new Blob([...head,u32(4+liLen+4),u32(liLen),u16(nL),...recs,...chData,new Uint8Array(pad),u32(0),...merged],{type:'image/vnd.adobe.photoshop'});}
+  const head=[strB('8BPS'),u16(PSB?2:1),new Uint8Array(6),u16(CM?4:3),u32(H),u32(W),u16(8),u16(CM?4:3),u32(0),u32(irLen),...ir];
+  const LL=PSB?u64:u32,lmLen=(PSB?8:4)+liLen+4;const out=new Blob([...head,LL(lmLen),LL(liLen),u16(nL),...recs,...chData,new Uint8Array(pad),u32(0),...merged],{type:'image/vnd.adobe.photoshop'});PSB=false;return out;}
 async function renderSVGtoRGBA(svgStr,w,h){const url=URL.createObjectURL(new Blob([svgStr],{type:'image/svg+xml'}));const im=await loadImage(url);URL.revokeObjectURL(url);
   const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d',{willReadFrequently:true});if(im)g.drawImage(im,0,0,w,h);return g.getImageData(0,0,w,h).data;}
 async function exportMarkerPSD(){const R=S.mk.result;if(!R){msg('먼저 마카를 생성하세요');return;}const dpi=+($('mkDpi')?$('mkDpi').value:72);const k=dpi/25.4;
-  const W=Math.ceil(R.W*k),H=Math.ceil(R.len*k);if(W>30000||H>30000){msg('PSD 최대 크기(30000px)를 넘어요 — dpi를 낮춰주세요');return;}
+  const W=Math.ceil(R.W*k),H=Math.ceil(R.len*k);if(W>300000||H>300000){msg('PSB 최대 크기(300000px)를 넘어요 — dpi를 낮춰주세요');return;}
   msg('PSD 만드는 중…');await new Promise(r=>setTimeout(r,20));const G=`translate(${n2(R.W)} 0) rotate(90)`;
   const used=new Set();S.pieces.forEach(p=>p.art.forEach(a=>{if(a.type==='img'&&a.tile&&a.vis)used.add(a.asset);}));const tdefs=[...used].map(id=>`<image id="A_${id}" width="1" height="1" preserveAspectRatio="none" href="${S.assets[id].data}" xlink:href="${S.assets[id].data}"/>`).join('');
   const layers=[];const rgb=h=>[parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
@@ -1255,7 +1257,7 @@ async function exportMarkerPSD(){const R=S.mk.result;if(!R){msg('먼저 마카�
   S.mk.blocks.filter(b=>b.type==='ref').forEach((bk,i)=>gx.push(solidLayer(`기준선 ${+(Math.max(bk.w,bk.h)/10).toFixed(1)}cm ${bk.w>bk.h?'가로':'세로'}`,Math.round(bk.y*k),Math.round(bk.x*k),Math.max(1,Math.round(bk.w*k)),Math.max(1,Math.round(bk.h*k)),[255,0,255])));layers.push(...psdGroup('재단선·기준선',gx));
   let comp=null;if(W*H<=60e6){msg('PSD 합성 이미지 만드는 중…');const m=markerSVG(true);comp=await renderSVGtoRGBA(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${n2(W/k)} ${n2(H/k)}"><defs>${m.defs}</defs>${m.body}</svg>`,W,H);}
   const blob=await buildPSD(W,H,layers,(i,n)=>msg(`PSD 레이어 ${i}/${n}…`),comp,dpi);comp=null;
-  saveFile(`${S.name}_마카_${dpi}dpi.psd`.replace(/[\\/:*?"<>|\s]+/g,'_'),blob,'image/vnd.adobe.photoshop');}
+  saveFile(`${S.name}_마카_${dpi}dpi.${W>30000||H>30000?'psb':'psd'}`.replace(/[\\/:*?"<>|\s]+/g,'_'),blob,'image/vnd.adobe.photoshop');}
 // ---------- band layout v2: per-band config search for max utilisation ----------
 function rollout(occ0,rem0,start,Ry,hOf,strict){let occ=cloneOcc(occ0),rem=[...rem0],guard=0;
   while(rem.length&&guard++<60){rem.sort((a,b)=>(b.major-a.major)||hOf(b)-hOf(a)||b.area-a.area);const op=rem[0];const H=hOf(op);const r=fillBand(occ,rem,Ry,start,H,(a,b)=>b.area-a.area,op,strict);if(!r){start+=8;continue;}rem=r.left;start+=H;}
@@ -1680,7 +1682,7 @@ function fullCanvas(plan,dpi,withLines){const k=dpi/25.4;const W=Math.ceil(plan.
 function drawMarkerExtras(g){const R=S.mk.result;drawRough(g);for(const bk of S.mk.blocks.filter(b=>b.type==='ref')){g.fillStyle=bk.type==='ref'?'#ff00ff':'#dfe8ff';g.fillRect(bk.x,bk.y,bk.w,bk.h);if(bk.type!=='ref'){g.strokeStyle='#3a6fd8';g.lineWidth=1;g.setLineDash([8,5]);g.strokeRect(bk.x,bk.y,bk.w,bk.h);g.setLineDash([]);}}
   if(R.cuts){g.strokeStyle='#1e5bff';g.lineWidth=1.5;g.setLineDash([12,6]);for(const y of R.cuts){g.beginPath();g.moveTo(0,y);g.lineTo(R.W,y);g.stroke();}g.setLineDash([]);}}
 // --- PSD (layers per piece) ---
-async function exportPSDPlan(plan,dpi,fname){const k=dpi/25.4;const W=Math.ceil(plan.W*k),H=Math.ceil(plan.H*k);if(W>30000||H>30000){msg('PSD 최대 크기(30000px)를 넘어요 — dpi를 낮춰주세요');return;}
+async function exportPSDPlan(plan,dpi,fname){const k=dpi/25.4;const W=Math.ceil(plan.W*k),H=Math.ceil(plan.H*k);if(W>300000||H>300000){msg('PSB 최대 크기(300000px)를 넘어요 — dpi를 낮춰주세요');return;}if(W>30000||H>30000)fname=fname.replace(/\.psd$/i,'.psb');
   await preloadAssets();msg('PSD 만드는 중…');await new Promise(r=>setTimeout(r,20));const layers=[];
   layers.push(solidLayer(plan.marker?'원단':'배경',0,0,W,H,plan.marker?[246,244,239]:[255,255,255]));
   if(plan.marker)layers.push(...psdGroup('막재단',roughLayers(k)));

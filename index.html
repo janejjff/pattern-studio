@@ -307,6 +307,15 @@ const msg=t=>{$('msg').textContent=t||'';};
 // ---------- import ----------
 function detectBox(texts){const rows={};for(const t of texts)(rows[t.y]=rows[t.y]||[]).push(t);
   for(const y in rows){const s=rows[y].sort((a,b)=>a.x-b.x).map(t=>t.s).join('').replace(/\s/g,'');const m=s.match(/(\d{2,4})[xX×*](\d{2,4})/);if(m)return [+m[1],+m[2]];}return null;}
+// "50*50" 같은 표기가 안에 들어 있는 작은 네모 = 크기 기준 박스. 박스 1단위가 몇 mm인지 돌려줌
+function findRefBox(r){const rows={};for(const t of r.texts){const k=Math.round(t.y/Math.max(2,(t.h||10)*0.6));(rows[k]=rows[k]||[]).push(t);}
+  for(const k in rows){const a=rows[k].sort((p,q)=>p.x-q.x);const s=a.map(t=>t.s).join('').replace(/\s/g,'');const m=s.match(/(\d{1,4}(?:\.\d+)?)(?:cm)?[xX×*＊](\d{1,4}(?:\.\d+)?)/);if(!m)continue;
+    const cx=a.reduce((v,t)=>v+t.x,0)/a.length,cy=a.reduce((v,t)=>v+t.y,0)/a.length;let best=null;
+    for(const p of r.paths.concat(r.fills||[])){if(p.length<4||p.length>8)continue;const b=bbox(p),w=b[2]-b[0],h=b[3]-b[1];if(w<5||h<5)continue;
+      if(cx<b[0]||cx>b[2]||cy<b[1]||cy>b[3])continue;if(polyArea(p)<w*h*0.9)continue; // 직사각형만
+      if(!best||w*h<best.w*best.h)best={path:p,w,h};}
+    if(best){const cw=+m[1],ch=+m[2];return {path:best.path,texts:a,cm:[cw,ch],sx:cw*10/best.w,sy:ch*10/best.h};}}
+  return null;}
 function textRows(texts){const rows={};for(const t of texts){const v=t.esc%180!==0;const k=(v?'v':'h')+Math.round((v?t.x:t.y)/Math.max(2,t.h*0.8));(rows[k]=rows[k]||{v,a:[]}).a.push(t);}
   return Object.values(rows).map(r=>r.a.sort((p,q)=>r.v?(p.y-q.y):(p.x-q.x)).map(t=>t.s).join(''));}
 function importRaw(r,fname,keepBox){
@@ -2198,12 +2207,17 @@ async function importAI(f){msg('AI 파일 읽는 중…');try{const r=await pars
     // frame detection: a big rectangle enclosing everything → treat like EMF box frame
     const all=bbox(r.paths.flat());let frame=null;for(const p of r.paths){if(p.length<4||p.length>6)continue;const b=bbox(p);const ar=(b[2]-b[0])*(b[3]-b[1]);if(ar>=(all[2]-all[0])*(all[3]-all[1])*0.9&&(!frame||ar>frame.ar))frame={b,ar};}
     const PT=25.4/72;let box;
+    const ref=!frame||!detectBox(r.texts)?findRefBox(r):null;
     if(frame&&typeof detectBox==='function'&&detectBox(r.texts)){r.bounds=frame.b;box=detectBox(r.texts);S.aiMode='frame';}
+    else if(ref){ // 작은 기준 박스("50*50")가 따로 있으면: 박스가 그 크기(cm)가 되도록 전체를 같이 늘리고, 박스는 빼고 실사이즈로
+      r.paths=r.paths.filter(p=>p!==ref.path);r.texts=r.texts.filter(t=>!ref.texts.includes(t));if(r.fills)r.fills=r.fills.filter(p=>p!==ref.path);
+      const all2=bbox(r.paths.flat()),pad=Math.max(all2[2]-all2[0],all2[3]-all2[1])*0.02,bx=[all2[0]-pad,all2[1]-pad,all2[2]+pad,all2[3]+pad];
+      r.bounds=bx;box=[+((bx[2]-bx[0])*ref.sx/10).toFixed(2),+((bx[3]-bx[1])*ref.sy/10).toFixed(2)];S.aiMode='ref';S.refBox=ref.cm;}
     else{box=[+((r.bounds[2]-r.bounds[0])*PT/10).toFixed(2),+((r.bounds[3]-r.bounds[1])*PT/10).toFixed(2)];S.aiMode='real';}
     S.box=box;S.raw=r;importRaw(r,f.name.replace(/\.(ai|pdf)$/i,''),true);
     for(const b of S.bases){const m=(b.name||'').match(/Piece\s*Name\s*:\s*([^\s]+)/i);if(m)b.name='피스 '+m[1];}if(typeof renderAll==='function')renderAll();
-    $('detect').textContent=S.aiMode==='frame'?`AI 박스 "${box[0]}X${box[1]}" 인식 (cm)`:`AI 파일 실사이즈 (대지 ${box[0]}×${box[1]}cm) — 숫자를 바꾸면 그 크기로 맞춰요`;
-    msg(`AI 불러옴 · ${S.pieces.length? S.bases.length+'개 피스':'피스 없음'} · ${S.aiMode==='frame'?'박스 기준':'파일 실사이즈 1:1'} · 읽은 선 ${r.paths.length}개 / 면 ${r.fills.length}개`);}
+    $('detect').textContent=S.aiMode==='ref'?`기준 박스 "${S.refBox[0]}*${S.refBox[1]}" 인식 → 박스를 ${S.refBox[0]}×${S.refBox[1]}cm로 맞춰 실사이즈 변환`:S.aiMode==='frame'?`AI 박스 "${box[0]}X${box[1]}" 인식 (cm)`:`AI 파일 실사이즈 (대지 ${box[0]}×${box[1]}cm) — 숫자를 바꾸면 그 크기로 맞춰요`;
+    msg(`AI 불러옴 · ${S.pieces.length? S.bases.length+'개 피스':'피스 없음'} · ${S.aiMode==='ref'?`기준 박스 ${S.refBox[0]}×${S.refBox[1]}cm로 실사이즈 변환`:S.aiMode==='frame'?'박스 기준':'파일 실사이즈 1:1'} · 읽은 선 ${r.paths.length}개 / 면 ${r.fills.length}개`);}
   catch(e){console.error(e);msg('AI를 읽지 못했어요: '+(e&&e.message||e));}}
 // legacy PostScript-based Illustrator (AI3–AI8, e.g. OptiCad/Gerber exports)
 function parseAIPS(src){const bbm=src.match(/%%HiResBoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/)||src.match(/%%BoundingBox:\s*([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)\s+([-\d.]+)/);

@@ -2422,8 +2422,8 @@ async function sizeRun(files,opt){if(!S.pieces.some(p=>p.art.some(a=>a.vis))){ms
       if(!S.bases.length){report.push(f.name+': 패턴 없음');continue;}
       msg(`사이즈 전개: ${S.name} 도안 맞추는 중…`);await new Promise(r=>setTimeout(r,20));const res=await transferArt(ref);
       // marker with same settings
-      Object.assign(S.mk,{...keep.mk,result:null,ex:[],blocks:[],tex:null});if(keep.mk.refs)setRefs(true);renderAll();
-      S.view='edit';await buildMarker();await new Promise(r=>setTimeout(r,300));S.view='edit';document.body.classList.remove('mkview');
+      Object.assign(S.mk,{...keep.mk,result:null,ex:[],blocks:(keep.mk.blocks||[]).filter(b=>b.type!=='ref').map(b=>({...b})),tex:null});if(keep.mk.refs)setRefs(true);renderAll();
+      S.view='edit';if(!(keep.mk.result&&markerFromBase(keep,res.map)))await buildMarker();await new Promise(r=>setTimeout(r,300));S.view='edit';document.body.classList.remove('mkview');
       (S.sizeRuns=S.sizeRuns||[]).push({name:S.name,state:snapState(),n:res.n});
       report.push(`${S.name}: ${res.n}피스`+(res.miss.length?` (못 맞춤 ${res.miss.join(',')})`:''));}
     catch(e){console.error(e);report.push(f.name+': 오류 '+(e&&e.message||e));}}
@@ -2443,6 +2443,33 @@ async function sizeRun(files,opt){if(!S.pieces.some(p=>p.art.some(a=>a.vis))){ms
   dlg.querySelector('#srGo').onclick=()=>{S.sizeRunOpt={dpi:+(($('mkDpi')||{}).value||72)};dlg.style.display='none';inp.click();};
   const dd=document.querySelector('#menubar .dd');if(dd){const b=document.createElement('button');b.textContent='사이즈 전개 (현재 프로젝트 기준)…';b.onclick=ev=>{ev.stopPropagation();document.querySelectorAll('#menubar .mi.open').forEach(x=>x.classList.remove('open'));dlg.style.display='flex';};const hr=dd.querySelector('hr');dd.insertBefore(b,hr);}})();
 
+// 기준 사이즈의 마카를 그대로: 같은 피스만, 같은 순서·방향·자리에 새 사이즈 피스를 깔고 겹치면 길이 방향으로만 밀어냄
+function markerFromBase(keep,map){const R0=keep.mk.result;if(!R0||!R0.placed||!R0.placed.length||!map)return false;
+  const mk=S.mk,W=mkWidth(),usable=W-2*mk.selv,cell=2.5,g=Math.max(0,Math.round(mk.gap/2/cell)),Ry=Math.floor(usable/cell);
+  const polyOf=(b,mir)=>{const base=mk.basis==='cut'?b.shape0:(b.face||b.shape0);return mir?base.map(q=>[b.w-q[0],q[1]]).reverse():base;};
+  const pairs=[];let aOld=0,aNew=0;const used=new Set();
+  for(const m of R0.placed){const op=keep.pieces.find(q=>q.id===m.pid);if(!op)continue;const ti=map.get(op.base);if(ti==null)continue;
+    const np=S.pieces.find(q=>q.base===ti&&q.mir===op.mir);if(!np)continue;const ob=keep.bases[op.base],nb=S.bases[ti];
+    const orp=rotPts(polyOf(ob,op.mir),m.deg),obb=bbox(orp);const nrp=rotPts(polyOf(nb,np.mir),m.deg);
+    pairs.push({m,np,left:m.tx+obb[0],top:m.ty+obb[1],nrp});aOld+=polyArea(orp);aNew+=polyArea(nrp);used.add(np.id+'#'+m.n);}
+  if(!pairs.length||pairs.length<R0.placed.length*0.6)return false;
+  const k=Math.sqrt(aNew/Math.max(1,aOld));   // 사이즈 차이만큼 길이 방향 자리도 같이 늘리고 줄임
+  // 기준 마카에 없던 피스는 이 사이즈에서도 빼고, 넣었던 피스는 보이게
+  const back=new Map();for(const op of keep.pieces){const ti=map.get(op.base);if(ti!=null)back.set(ti+'|'+op.mir,op);}
+  mk.ex=[];for(const p of S.pieces){const op=back.get(p.base+'|'+p.mir);if(op&&op.vis===false){p.vis=false;continue;}
+    for(let n=0;n<(mk.qty||1);n++)if(!used.has(p.id+'#'+n))mk.ex.push({pid:p.id,n});}
+  pairs.sort((a,b)=>a.left-b.left||a.top-b.top);
+  const occ=initOcc(Ry,cell,g,W);let maxX=0,area=0;const placed=[];
+  for(const it of pairs){const Rr=rasterPoly(it.nrp,cell,g),nr=Rr.rows.length;if(nr>Ry)return false;
+    const tx0=Math.max(0,Math.round(it.left*k/cell)-g),ty0=Math.max(0,Math.min(Ry-nr,Math.round((it.top-mk.selv)/cell)-g));
+    let best=null;for(let dy=0;dy<=Math.round(150/cell);dy++)for(const sg of dy?[1,-1]:[1]){const y0=ty0+sg*dy;if(y0<0||y0>Ry-nr)continue;
+      const x0=bump(occ,Rr,y0,tx0);const key=(x0-tx0)+dy*0.6;if(!best||key<best.key)best={key,x0,y0};}
+    if(!best)return false;occAdd(occ,Rr,best.x0,best.y0);maxX=Math.max(maxX,best.x0+Rr.lenX);area+=polyArea(it.nrp);
+    placed.push({pid:it.np.id,n:it.m.n,deg:it.m.deg,tx:(best.x0+g)*cell-Rr.bb[0],ty:mk.selv+(best.y0+g)*cell-Rr.bb[1]});}
+  const len=Math.max(maxX*cell+mk.gap,...mk.blocks.map(b=>b.y+b.h));
+  mk.result={W,usable,len,eff:area/(usable*len),count:placed.length,cell,g,cuts:[],placed,fromBase:true};
+  S.view='marker';document.body.classList.add('mkview');renderAll();
+  msg(`기준 마카 그대로 배치 · ${placed.length}피스 · 길이 ${(len/1000).toFixed(2)}m (${(len/914.4).toFixed(2)}yd)`);return true;}
 function snapState(){return {bases:S.bases,pieces:S.pieces,assets:S.assets,raw:S.raw,name:S.name,box:S.box,aiMode:S.aiMode,mk:JSON.parse(JSON.stringify(S.mk,(k,v)=>k==='tex'?undefined:v))};}
 function applyState(st){Object.assign(S,{bases:st.bases,pieces:st.pieces,assets:st.assets,raw:st.raw,name:st.name,box:st.box,aiMode:st.aiMode,sel:null,art:null});for(const k of Object.keys(S.mk))delete S.mk[k];Object.assign(S.mk,JSON.parse(JSON.stringify(st.mk)),{tex:null});
   computeFaces();if(typeof syncOffUI==='function')syncOffUI();syncMkUI();}

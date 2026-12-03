@@ -350,10 +350,35 @@ function findRefBox(r){const rows={};for(const t of r.texts){const k=Math.round(
     for(const p of r.paths.concat(r.fills||[])){if(p.length<4||p.length>8)continue;const b=bbox(p),w=b[2]-b[0],h=b[3]-b[1];if(w<5||h<5)continue;
       if(cx<b[0]||cx>b[2]||cy<b[1]||cy>b[3])continue;if(polyArea(p)<w*h*0.9)continue; // 직사각형만
       if(!best||w*h<best.w*best.h)best={path:p,w,h};}
-    if(best){const cw=+m[1],ch=+m[2];return {path:best.path,texts:a,cm:[cw,ch],sx:cw*10/best.w,sy:ch*10/best.h};}}
+    if(!best)best=segBox(r.paths,cx,cy);   // 네모가 선 4개로 따로 그려진 경우(EMF 등)
+    if(best){const cw=+m[1],ch=+m[2];return {path:best.path,paths:best.paths||[best.path],texts:a,cm:[cw,ch],sx:cw*10/best.w,sy:ch*10/best.h};}}
   return null;}
+// 글씨 중심을 둘러싼 가장 가까운 가로·세로 선으로 네모를 찾음
+function segBox(paths,cx,cy){const H=[],V=[];
+  for(const p of paths)for(let i=0;i+1<p.length;i++){const a=p[i],b=p[i+1],dx=Math.abs(a[0]-b[0]),dy=Math.abs(a[1]-b[1]);
+    if(dy<=Math.max(1,dx*0.01)&&dx>0)H.push({y:(a[1]+b[1])/2,x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),p});
+    else if(dx<=Math.max(1,dy*0.01)&&dy>0)V.push({x:(a[0]+b[0])/2,y0:Math.min(a[1],b[1]),y1:Math.max(a[1],b[1]),p});}
+  const near=(arr,f)=>arr.filter(f.ok).sort((u,v)=>f.d(u)-f.d(v))[0];
+  const L=near(V,{ok:s=>s.x<cx&&s.y0<=cy&&s.y1>=cy,d:s=>cx-s.x}),R=near(V,{ok:s=>s.x>cx&&s.y0<=cy&&s.y1>=cy,d:s=>s.x-cx}),
+        T=near(H,{ok:s=>s.y<cy&&s.x0<=cx&&s.x1>=cx,d:s=>cy-s.y}),B=near(H,{ok:s=>s.y>cy&&s.x0<=cx&&s.x1>=cx,d:s=>s.y-cy});
+  if(!L||!R||!T||!B)return null;const w=R.x-L.x,h=B.y-T.y;if(w<5||h<5)return null;
+  // 네 변 길이가 네모 크기와 맞아야 함
+  const ok=(s,len)=>len>=0.85*(s.x1!==undefined?w:h)&&len<=1.15*(s.x1!==undefined?w:h);
+  if(!ok(T,T.x1-T.x0)||!ok(B,B.x1-B.x0)||!ok(L,L.y1-L.y0)||!ok(R,R.y1-R.y0))return null;
+  const e=Math.max(w,h)*0.02,onBox=q=>(Math.abs(q[0]-L.x)<=e||Math.abs(q[0]-R.x)<=e||Math.abs(q[1]-T.y)<=e||Math.abs(q[1]-B.y)<=e)&&q[0]>=L.x-e&&q[0]<=R.x+e&&q[1]>=T.y-e&&q[1]<=B.y+e;
+  const ps=[...new Set([L.p,R.p,T.p,B.p])].filter(p=>p.every(onBox));
+  return {path:ps[0],paths:ps,w,h};}
 function textRows(texts){const rows={};for(const t of texts){const v=t.esc%180!==0;const k=(v?'v':'h')+Math.round((v?t.x:t.y)/Math.max(2,t.h*0.8));(rows[k]=rows[k]||{v,a:[]}).a.push(t);}
   return Object.values(rows).map(r=>r.a.sort((p,q)=>r.v?(p.y-q.y):(p.x-q.x)).map(t=>t.s).join(''));}
+// EMF 안에 작은 기준 박스("50*50")가 따로 있으면(전체를 감싸는 큰 박스가 아니면) 박스를 그 크기로 맞춰 실사이즈로
+function emfImport(r,name){const all=bbox(r.paths.flat()),ref=findRefBox(r);
+  if(ref&&ref.paths.length){const bw=ref.cm[0]*10/ref.sx,bh=ref.cm[1]*10/ref.sy;
+    if(bw*bh<(all[2]-all[0])*(all[3]-all[1])*0.5){
+      r.paths=r.paths.filter(p=>!ref.paths.includes(p));r.texts=r.texts.filter(t=>!ref.texts.includes(t));
+      const a2=bbox(r.paths.flat()),pad=Math.max(a2[2]-a2[0],a2[3]-a2[1])*0.02,bx=[a2[0]-pad,a2[1]-pad,a2[2]+pad,a2[3]+pad];
+      r.bounds=bx;S.box=[+((bx[2]-bx[0])*ref.sx/10).toFixed(2),+((bx[3]-bx[1])*ref.sy/10).toFixed(2)];S.aiMode='ref';S.refBox=ref.cm;
+      importRaw(r,name,true);$('detect').textContent=`기준 박스 "${ref.cm[0]}*${ref.cm[1]}" 인식 → 박스를 ${ref.cm[0]}×${ref.cm[1]}cm로 맞춰 실사이즈 변환`;return;}}
+  importRaw(r,name,false);}
 function importRaw(r,fname,keepBox){
   if(!keepBox){const d=detectBox(r.texts);if(d){S.box=d;}}
   $('bw').value=S.box[0];$('bh').value=S.box[1];
@@ -1358,7 +1383,7 @@ async function handleFiles(fs){const f=fs[0];if(!f)return;
   if(/\.json$/i.test(f.name))return loadProject(f);
   if(/\.(ai|pdf)$/i.test(f.name))return importAI(f);
   if(!/\.emf$/i.test(f.name)){msg('EMF, AI 또는 프로젝트(.json) 파일을 올려주세요');return;}
-  msg('불러오는 중…');const buf=await f.arrayBuffer();setTimeout(()=>{try{S.aiMode=null;S.raw=parseEMF(buf);importRaw(S.raw,f.name.replace(/\.emf$/i,''),false);}catch(e){console.error(e);msg('EMF를 읽지 못했어요');}},20);}
+  msg('불러오는 중…');const buf=await f.arrayBuffer();setTimeout(()=>{try{S.aiMode=null;S.raw=parseEMF(buf);emfImport(S.raw,f.name.replace(/\.emf$/i,''));}catch(e){console.error(e);msg('EMF를 읽지 못했어요');}},20);}
 document.querySelectorAll('.tool').forEach(b=>b.onclick=()=>setTool(b.dataset.t));
 function setTool(t){if(S.warp&&t!=='warp'){endWarp(true);}S.tool=t;document.querySelectorAll('.tool').forEach(b=>b.classList.toggle('on',b.dataset.t===t));svg.dataset.tool=t;if(t==='clone')msg('복제 도장: Alt+클릭으로 소스 지정 → 칠하기 · 브러시 두께/경도/투명도는 위 툴바');drawWarp();}
 $('bc').oninput=e=>S.brush.c=e.target.value;$('bwid').oninput=e=>{S.brush.w=+e.target.value;$('bwv').textContent=S.brush.w+'mm';};$('bop').oninput=e=>S.brush.op=+e.target.value;$('bhard').oninput=e=>S.brush.hard=+e.target.value;
@@ -2246,7 +2271,7 @@ async function importAI(f){msg('AI 파일 읽는 중…');try{const r=await pars
     const ref=!frame||!detectBox(r.texts)?findRefBox(r):null;
     if(frame&&typeof detectBox==='function'&&detectBox(r.texts)){r.bounds=frame.b;box=detectBox(r.texts);S.aiMode='frame';}
     else if(ref){ // 작은 기준 박스("50*50")가 따로 있으면: 박스가 그 크기(cm)가 되도록 전체를 같이 늘리고, 박스는 빼고 실사이즈로
-      r.paths=r.paths.filter(p=>p!==ref.path);r.texts=r.texts.filter(t=>!ref.texts.includes(t));if(r.fills)r.fills=r.fills.filter(p=>p!==ref.path);
+      r.paths=r.paths.filter(p=>!ref.paths.includes(p));r.texts=r.texts.filter(t=>!ref.texts.includes(t));if(r.fills)r.fills=r.fills.filter(p=>!ref.paths.includes(p));
       const all2=bbox(r.paths.flat()),pad=Math.max(all2[2]-all2[0],all2[3]-all2[1])*0.02,bx=[all2[0]-pad,all2[1]-pad,all2[2]+pad,all2[3]+pad];
       r.bounds=bx;box=[+((bx[2]-bx[0])*ref.sx/10).toFixed(2),+((bx[3]-bx[1])*ref.sy/10).toFixed(2)];S.aiMode='ref';S.refBox=ref.cm;}
     else{box=[+((r.bounds[2]-r.bounds[0])*PT/10).toFixed(2),+((r.bounds[3]-r.bounds[1])*PT/10).toFixed(2)];S.aiMode='real';}
@@ -2384,7 +2409,7 @@ async function sizeRun(files,opt){if(!S.pieces.some(p=>p.art.some(a=>a.vis))){ms
   const report=[];
   for(const f of files){msg(`사이즈 전개: ${f.name} 불러오는 중…`);await new Promise(r=>setTimeout(r,20));
     try{S.assets={};S.view='edit';document.body.classList.remove('mkview');
-      if(/\.(ai|pdf)$/i.test(f.name)){await importAI(f);}else if(/\.emf$/i.test(f.name)){S.aiMode=null;S.raw=parseEMF(await f.arrayBuffer());importRaw(S.raw,f.name.replace(/\.emf$/i,''),false);}else continue;
+      if(/\.(ai|pdf)$/i.test(f.name)){await importAI(f);}else if(/\.emf$/i.test(f.name)){S.aiMode=null;S.raw=parseEMF(await f.arrayBuffer());emfImport(S.raw,f.name.replace(/\.emf$/i,''));}else continue;
       if(!S.bases.length){report.push(f.name+': 패턴 없음');continue;}
       msg(`사이즈 전개: ${S.name} 도안 맞추는 중…`);await new Promise(r=>setTimeout(r,20));const res=await transferArt(ref);
       // marker with same settings

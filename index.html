@@ -557,14 +557,23 @@ async function elTx(mode,fn){const db=await elDB();return new Promise((ok,no)=>{
 async function elLoad(){try{const all=await elTx('readonly',st=>st.getAll());EL.list=(all||[]).sort((a,b)=>a.t-b.t).map(e=>({...e,url:URL.createObjectURL(e.blob)}));}catch(e){EL.list=[];}elRender();}
 function elRender(){const g=$('elLib');if(!g)return;g.innerHTML=EL.list.map(e=>`<div class="elc" data-el="${e.id}" draggable="true" title="${esc(e.name)}" style="position:relative;aspect-ratio:1;border:1px solid var(--ln);border-radius:6px;background:repeating-conic-gradient(#2a2a2a 0 25%,#202020 0 50%) 0 0/12px 12px;cursor:grab;display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="${e.url}" style="max-width:92%;max-height:92%;pointer-events:none"><button data-elx="${e.id}" title="빼기" style="position:absolute;top:2px;right:2px;width:16px;height:16px;line-height:14px;padding:0;border:0;border-radius:50%;background:#000a;color:#fff;font-size:11px;cursor:pointer">×</button></div>`).join('')||'<div class="sm" style="grid-column:1/-1">아직 요소가 없어요</div>';}
 async function elAddFiles(files){let n=0;for(const f of files){if(!/^image\/(png|jpeg|webp)$/.test(f.type)&&!/\.(png|jpe?g|webp)$/i.test(f.name))continue;const e={id:uid(),name:f.name,blob:f,t:Date.now()+n};try{await elTx('readwrite',st=>st.put(e));}catch(er){}EL.list.push({...e,url:URL.createObjectURL(f)});n++;}elRender();msg(n?`요소 ${n}개를 불러왔어요 — 클릭하거나 피스로 끌어놓으세요`:'PNG·JPG 파일을 골라 주세요');}
+// 파일에 저장된 해상도(dpi) 읽기: PNG pHYs / JPG JFIF·EXIF. 없으면 0
+async function imgDPI(blob){try{const u=new Uint8Array(await blob.slice(0,Math.min(blob.size,262144)).arrayBuffer());const dv=new DataView(u.buffer);
+  if(u[0]===0x89&&u[1]===0x50){let o=8;while(o+12<=u.length){const len=dv.getUint32(o),t=String.fromCharCode(u[o+4],u[o+5],u[o+6],u[o+7]);if(t==='pHYs'){const px=dv.getUint32(o+8),unit=u[o+16];return unit===1?px*0.0254:0}if(t==='IDAT'||t==='IEND')break;o+=12+len}return 0}
+  if(u[0]===0xFF&&u[1]===0xD8){let o=2;while(o+4<u.length){if(u[o]!==0xFF)break;const mk=u[o+1],len=dv.getUint16(o+2);
+      if(mk===0xE0&&String.fromCharCode(u[o+4],u[o+5],u[o+6],u[o+7])==='JFIF'){const unit=u[o+11],xd=dv.getUint16(o+12);if(unit===1)return xd;if(unit===2)return xd*2.54}
+      if(mk===0xE1&&String.fromCharCode(u[o+4],u[o+5],u[o+6],u[o+7])==='Exif'){const b=o+10,le=u[b]===0x49,g16=q=>dv.getUint16(q,le),g32=q=>dv.getUint32(q,le);const ifd=b+g32(b+4),n=g16(ifd);let xr=0,ru=2;
+        for(let i=0;i<n;i++){const e=ifd+2+i*12,tag=g16(e);if(tag===0x011A){const vo=b+g32(e+8);xr=g32(vo)/Math.max(1,g32(vo+4))}if(tag===0x0128)ru=g16(e+8)}if(xr)return ru===3?xr*2.54:xr}
+      if(mk===0xDA)break;o+=2+len}}}catch(e){}return 0}
 async function elPlace(id,p,at){const e=EL.list.find(x=>x.id===id);if(!e)return;if(!p){msg('도안을 넣을 피스를 먼저 고르세요');return;}
   const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(e.blob);});
   const img=new Image();await new Promise(r=>{img.onload=r;img.onerror=r;img.src=data;});if(!img.naturalWidth){msg('이미지를 읽지 못했어요');return;}
   const aid=uid();S.assets[aid]={data,url:URL.createObjectURL(e.blob),w:img.naturalWidth,h:img.naturalHeight,name:e.name};IMG[aid]=img;
   let use=aid,cutId=null;if(!/png|webp/i.test(e.blob.type||e.name)){cutId=cutoutAsset(img,e.name);if(cutId)use=cutId;}   // JPG만 흰 배경 지움, PNG는 투명 그대로
-  pushUndo();const b=B(p);const n=p.art.filter(a=>a.type==='img').length+1;const s0=Math.round(Math.min(b.w*0.35,b.h*0.35*img.naturalWidth/img.naturalHeight));
+  pushUndo();const b=B(p);const n=p.art.filter(a=>a.type==='img').length+1;const dpi=await imgDPI(e.blob);   // 파일에 dpi가 있으면 실사이즈(mm)로, 없으면 피스 폭의 35%
+  const s0=dpi>=10?+(img.naturalWidth/dpi*25.4).toFixed(1):Math.round(Math.min(b.w*0.35,b.h*0.35*img.naturalWidth/img.naturalHeight));
   const it={id:uid(),type:'img',n,asset:use,orig:cutId?aid:null,cut:!!cutId,x:at?at[0]:b.w/2,y:at?at[1]:b.h/2,s:Math.max(10,s0),rot:0,op:1,flip:false,tile:false,tileS:Math.round(Math.min(b.w,b.h)/4),vis:true};
-  p.art.push(it);S.sel=p.id;S.art=it.id;renderAll();msg(`"${e.name}" 넣음 — 오른쪽 패널에서 크기·회전 조정`);}
+  p.art.push(it);S.sel=p.id;S.art=it.id;renderAll();msg(`"${e.name}" 넣음`+(dpi>=10?` · 실사이즈 ${(it.s/10).toFixed(1)}×${(it.s*img.naturalHeight/img.naturalWidth/10).toFixed(1)}cm (${Math.round(dpi)}dpi)`:' · 파일에 해상도 정보가 없어 피스 폭 35%로 넣음')+' — 오른쪽 패널에서 크기·회전 조정');}
 $('elAdd').onclick=()=>$('elIn').click();$('elIn').onchange=e=>{const fs=[...e.target.files];e.target.value='';elAddFiles(fs);};
 $('elLib').addEventListener('click',async e=>{const x=e.target.closest('[data-elx]');if(x){e.stopPropagation();const id=x.dataset.elx;try{await elTx('readwrite',st=>st.delete(id));}catch(er){}EL.list=EL.list.filter(q=>q.id!==id);elRender();return;}
   const c=e.target.closest('[data-el]');if(c)elPlace(c.dataset.el,cur());});

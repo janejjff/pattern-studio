@@ -127,6 +127,11 @@ details.pan>.pb{padding:6px 12px 12px}aside.l{padding:0!important}aside.l h1{pad
  <div class="ly" id="ly_fill"><button class="eye"></button><span>면</span><span class="sp"></span><input type="color" id="fillAllC" value="#ff00ff" onclick="event.stopPropagation()" title="모든 피스 면 색"></div>
  </div></details>
  <details class="pan" id="gvPan"><summary>🎨 컬러 바리에이션 <span style="font-weight:400;color:#888">전체 도안</span></summary><div class="pb" id="gvPanel"></div></details>
+ <details class="pan" open id="elPan"><summary>도안 요소 <span style="font-weight:400;color:#888">PNG · JPG</span></summary><div class="pb">
+ <div class="row"><button class="mini" id="elAdd" style="flex:1">요소 불러오기</button><input id="elIn" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden></div>
+ <div id="elLib" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:6px"></div>
+ <div class="sm" style="margin-top:6px">클릭 = 선택한 피스 가운데에 넣기 · 피스 위로 끌어놓기 = 그 자리에 넣기. 불러온 요소는 다음에도 남아 있어요.</div>
+ </div></details>
  <details class="pan" open><summary>피스 <span style="font-weight:400;color:#888">×2 = 좌우반전 짝</span></summary><div class="pb">
  <div id="plist"></div>
  <div class="row"><button class="mini" id="layoutBtn" style="flex:1">자동 정렬</button></div>
@@ -545,6 +550,31 @@ $('imgIn').onchange=async e=>{const f=e.target.files[0];e.target.value='';const 
   pushUndo();const b=B(p);const n=p.art.filter(a=>a.type==='img').length+1;
   const it={id:uid(),type:'img',n,asset:use,orig:cutId?id:null,cut:!!cutId,x:b.w/2,y:b.h/2,s:Math.round(b.w*0.6),rot:0,op:1,flip:false,tile:!!S.pendingTile,tileS:Math.round(Math.min(b.w,b.h)/4),vis:true};
   p.art.push(it);S.art=it.id;renderAll();msg(cutId?'흰 배경을 지우고 넣었어요 (오른쪽 패널에서 끄기 가능)':'이미지를 넣었어요');};
+// ── 도안 요소 라이브러리 (PNG·JPG): 로고·그래픽을 모아두고 클릭/끌어놓기로 피스에 넣음. IndexedDB에 보관
+const EL={list:[],db:null};
+function elDB(){return EL.db||(EL.db=new Promise((ok,no)=>{try{const r=indexedDB.open('ps-elements',1);r.onupgradeneeded=()=>r.result.createObjectStore('el',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}catch(e){no(e);}}));}
+async function elTx(mode,fn){const db=await elDB();return new Promise((ok,no)=>{const t=db.transaction('el',mode);const st=t.objectStore('el');const r=fn(st);t.oncomplete=()=>ok(r&&r.result);t.onerror=()=>no(t.error);});}
+async function elLoad(){try{const all=await elTx('readonly',st=>st.getAll());EL.list=(all||[]).sort((a,b)=>a.t-b.t).map(e=>({...e,url:URL.createObjectURL(e.blob)}));}catch(e){EL.list=[];}elRender();}
+function elRender(){const g=$('elLib');if(!g)return;g.innerHTML=EL.list.map(e=>`<div class="elc" data-el="${e.id}" draggable="true" title="${esc(e.name)}" style="position:relative;aspect-ratio:1;border:1px solid var(--ln);border-radius:6px;background:repeating-conic-gradient(#2a2a2a 0 25%,#202020 0 50%) 0 0/12px 12px;cursor:grab;display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="${e.url}" style="max-width:92%;max-height:92%;pointer-events:none"><button data-elx="${e.id}" title="빼기" style="position:absolute;top:2px;right:2px;width:16px;height:16px;line-height:14px;padding:0;border:0;border-radius:50%;background:#000a;color:#fff;font-size:11px;cursor:pointer">×</button></div>`).join('')||'<div class="sm" style="grid-column:1/-1">아직 요소가 없어요</div>';}
+async function elAddFiles(files){let n=0;for(const f of files){if(!/^image\/(png|jpeg|webp)$/.test(f.type)&&!/\.(png|jpe?g|webp)$/i.test(f.name))continue;const e={id:uid(),name:f.name,blob:f,t:Date.now()+n};try{await elTx('readwrite',st=>st.put(e));}catch(er){}EL.list.push({...e,url:URL.createObjectURL(f)});n++;}elRender();msg(n?`요소 ${n}개를 불러왔어요 — 클릭하거나 피스로 끌어놓으세요`:'PNG·JPG 파일을 골라 주세요');}
+async function elPlace(id,p,at){const e=EL.list.find(x=>x.id===id);if(!e)return;if(!p){msg('도안을 넣을 피스를 먼저 고르세요');return;}
+  const data=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(fr.result);fr.readAsDataURL(e.blob);});
+  const img=new Image();await new Promise(r=>{img.onload=r;img.onerror=r;img.src=data;});if(!img.naturalWidth){msg('이미지를 읽지 못했어요');return;}
+  const aid=uid();S.assets[aid]={data,url:URL.createObjectURL(e.blob),w:img.naturalWidth,h:img.naturalHeight,name:e.name};IMG[aid]=img;
+  let use=aid,cutId=null;if(!/png|webp/i.test(e.blob.type||e.name)){cutId=cutoutAsset(img,e.name);if(cutId)use=cutId;}   // JPG만 흰 배경 지움, PNG는 투명 그대로
+  pushUndo();const b=B(p);const n=p.art.filter(a=>a.type==='img').length+1;const s0=Math.round(Math.min(b.w*0.35,b.h*0.35*img.naturalWidth/img.naturalHeight));
+  const it={id:uid(),type:'img',n,asset:use,orig:cutId?aid:null,cut:!!cutId,x:at?at[0]:b.w/2,y:at?at[1]:b.h/2,s:Math.max(10,s0),rot:0,op:1,flip:false,tile:false,tileS:Math.round(Math.min(b.w,b.h)/4),vis:true};
+  p.art.push(it);S.sel=p.id;S.art=it.id;renderAll();msg(`"${e.name}" 넣음 — 오른쪽 패널에서 크기·회전 조정`);}
+$('elAdd').onclick=()=>$('elIn').click();$('elIn').onchange=e=>{const fs=[...e.target.files];e.target.value='';elAddFiles(fs);};
+$('elLib').addEventListener('click',async e=>{const x=e.target.closest('[data-elx]');if(x){e.stopPropagation();const id=x.dataset.elx;try{await elTx('readwrite',st=>st.delete(id));}catch(er){}EL.list=EL.list.filter(q=>q.id!==id);elRender();return;}
+  const c=e.target.closest('[data-el]');if(c)elPlace(c.dataset.el,cur());});
+$('elLib').addEventListener('dragstart',e=>{const c=e.target.closest('[data-el]');if(!c)return;e.dataTransfer.setData('application/x-ps-el',c.dataset.el);e.dataTransfer.effectAllowed='copy';});
+$('elPan').addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();}});
+$('elPan').addEventListener('drop',e=>{const fs=[...(e.dataTransfer.files||[])].filter(f=>/\.(png|jpe?g|webp)$/i.test(f.name));if(!fs.length)return;e.preventDefault();e.stopPropagation();elAddFiles(fs);});
+$('wrap').addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('application/x-ps-el')){e.preventDefault();e.dataTransfer.dropEffect='copy';}});
+$('wrap').addEventListener('drop',e=>{const id=e.dataTransfer.getData('application/x-ps-el');if(!id)return;e.preventDefault();e.stopPropagation();if(S.view==='marker'){msg('편집 화면에서 끌어놓으세요');return;}
+  const w=wpt(e),p=hit(w);if(!p){msg('피스 위에 놓아 주세요');return;}elPlace(id,p,artLocal(p,w));});
+elLoad();
 function cutoutAsset(img,name){const A=analyzePhoto(img,40);if(!A)return null;const {fg,mw,mh}=A;let n=0;for(let i=0;i<fg.length;i++)n+=fg[i];if(n>fg.length*0.97||n<fg.length*0.01)return null;
   const mc=document.createElement('canvas');mc.width=mw;mc.height=mh;const mg=mc.getContext('2d');const md=mg.createImageData(mw,mh);for(let i=0;i<fg.length;i++)md.data[i*4+3]=fg[i]?255:0;mg.putImageData(md,0,0);
   const W0=img.naturalWidth||img.width,H0=img.naturalHeight||img.height;const bb=A.bb,f=A.f,pad=2;const x0=0,y0=0,x1=W0,y1=H0;

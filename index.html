@@ -2012,6 +2012,31 @@ function psdCompCanvas(psd){if(!psd.comp||!psd.comp.length)return null;if(psd._c
 const PSD_SKIP=/패턴\s*라인|라인_|^라인|pattern|lines?$|원단|막재단|재단선|기준선|fabric|background|배경|^</i;
 function inv6(m){const [a,b,c,d,e,f]=m;const det=a*d-b*c;return [d/det,-b/det,-c/det,a/det,(c*f-d*e)/det,(b*e-a*f)/det];}
 function mul6(m,n){return [m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]];}
+// "라인_피스 1_반전" 같은 라인 레이어 → 그 피스가 PSD 안 어디에 어떤 방향으로 놓였는지 (피스 좌표 → PSD 픽셀 변환)
+function psdLinePlaces(psd){const Ls=(psd.layers||[]).filter(L=>!L.isGroup&&/^라인_/.test(L.name)&&L.w>4&&L.h>4);if(!Ls.length)return null;
+  const byName=new Map(S.pieces.map(p=>[B(p).name+(p.mir?'_반전':''),p]));
+  const pairs=Ls.map(L=>({L,p:byName.get(L.name.slice(3))})).filter(x=>x.p);if(!pairs.length)return null;
+  // px/mm: 파일 해상도가 있으면 그걸로, 없으면 라인 레이어 크기로 추정
+  let k=psd.dpi>20?psd.dpi/25.4:0;
+  if(!k){const ks=pairs.map(({L,p})=>{const bb=bbox(faceArt(p));const a=bb[2]-bb[0],b=bb[3]-bb[1];return Math.max(L.w,L.h)/Math.max(a,b);}).sort((a,b)=>a-b);k=ks[ks.length>>1];}
+  const map=new Map();
+  for(const {L,p} of pairs){const face=faceArt(p);let best=null;let al=null;
+    for(const deg of [0,90,180,270]){const r=deg*Math.PI/180,c=Math.round(Math.cos(r)),s=Math.round(Math.sin(r));
+      const rp=face.map(q=>[k*(c*q[0]-s*q[1]),k*(s*q[0]+c*q[1])]),bb=bbox(rp),w=bb[2]-bb[0],h=bb[3]-bb[1];
+      const err=Math.abs(w-L.w)/L.w+Math.abs(h-L.h)/L.h;if(err>0.12)continue;
+      const tx=L.left+(L.w-w)/2-bb[0],ty=L.top+(L.h-h)/2-bb[1];
+      // 라인 픽셀 위에 꼭짓점이 얼마나 올라가는지로 0°/180° 같은 경우 구분
+      if(!al){try{const cv=psdLayerCanvas(L);al={d:cv.getContext('2d').getImageData(0,0,cv.width,cv.height).data,w:cv.width,h:cv.height,s:cv.width/L.w};}catch(e){al={d:new Uint8ClampedArray(0),w:0,h:0,s:1};}}
+      // 재단선(shape0) 꼭짓점이 라인 픽셀 위에 오는지: 위치를 ±40px 안에서 조금씩 옮겨 가며 가장 잘 맞는 곳
+      const b0=B(p),cutP=p.mir?b0.shape0.map(q=>[b0.w-q[0],q[1]]):b0.shape0,stp=Math.max(1,Math.floor(cutP.length/120));
+      const cp=[];for(let i=0;i<cutP.length;i+=stp){const q=cutP[i];cp.push([k*(c*q[0]-s*q[1]),k*(s*q[0]+c*q[1])]);}
+      const hitAt=(ox,oy)=>{let h=0;for(const q of cp){const X=Math.round((q[0]+tx+ox-L.left)*al.s),Y=Math.round((q[1]+ty+oy-L.top)*al.s);let ok=false;
+        for(let dy=-2;dy<=2&&!ok;dy++)for(let dx=-2;dx<=2&&!ok;dx++){const xx=X+dx,yy=Y+dy;if(xx>=0&&yy>=0&&xx<al.w&&yy<al.h&&al.d[(yy*al.w+xx)*4+3]>40)ok=true;}if(ok)h++;}return h;};
+      let bo={h:-1,ox:0,oy:0};for(let oy=-40;oy<=40;oy+=4)for(let ox=-40;ox<=40;ox+=4){const h=hitAt(ox,oy);if(h>bo.h)bo={h,ox,oy};}
+      for(let oy=bo.oy-3;oy<=bo.oy+3;oy++)for(let ox=bo.ox-3;ox<=bo.ox+3;ox++){const h=hitAt(ox,oy);if(h>bo.h)bo={h,ox,oy};}
+      const sc=bo.h/Math.max(1,cp.length)-err;if(!best||sc>best.sc)best={sc,P:[k*c,k*s,-k*s,k*c,tx+bo.ox,ty+bo.oy]};}
+    if(best)map.set(L.name.slice(3),best.P);}
+  return map.size?{k,map}:null;}
 function psdFrame(psd){const cands=[];const v0=S.view;try{for(const v of ['marker','edit']){if(v==='marker'&&!S.mk.result)continue;S.view=v;const pl=exportPlan('all');if(pl.places.length)cands.push({v,pl});}}finally{S.view=v0;}
   let best=null;for(const c of cands){const ra=psd.W/psd.H,rb=c.pl.W/c.pl.H;const err=Math.abs(ra/rb-1);if(err<0.03&&(!best||err<best.err)){if(psd.dpi>20){const mmW=psd.W/((psd.ds||1)*psd.dpi/25.4);if(Math.abs(mmW/c.pl.W-1)>0.04)continue;}best={...c,err,k:psd.W/c.pl.W};}}return best;}
 async function framePSDLayers(psd,p,P,face,fb,k,f){
@@ -2045,12 +2070,16 @@ async function framePSDLayers(psd,p,P,face,fb,k,f){
   return items.length?items:null;}
 async function importPSDs(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을 불러오세요');return;}let applied=0,skipped=[],touched=new Set();pushUndo();
   for(const f of files){msg(`PSD 읽는 중… ${f.name}`);await new Promise(r=>setTimeout(r,20));let psd;try{psd=await readPSD(await f.arrayBuffer());}catch(e){skipped.push(f.name+': '+e.message);continue;}
-    const fr=psdFrame(psd);if(!fr){skipped.push(`${f.name}: 크기가 지금 마카/패턴 배치와 안 맞아요 (${psd.W}×${psd.H}px)`);continue;}
+    // 이 앱에서 내보낸 PSD면 "라인_피스 이름" 레이어로 각 피스 자리를 직접 찾음 → 지금 배치가 그때와 달라도 정확히 맞음
+    const lm=psdLinePlaces(psd);let fr=null;
+    if(lm){const v0=S.view;S.view='edit';const pl0=exportPlan('all');S.view=v0;fr={k:lm.k,pl:{...pl0,ox:0,oy:0,places:pl0.places.filter(x=>lm.map.has(x.name)).map(x=>({...x,P:lm.map.get(x.name)}))}};
+      if(!fr.pl.places.length)fr=null;}
+    if(!fr)fr=psdFrame(psd);if(!fr){skipped.push(`${f.name}: 크기가 지금 마카/패턴 배치와 안 맞아요 (${psd.W}×${psd.H}px)`);continue;}
     const art=psd.layers.filter(L=>!L.isGroup&&!L.hidden&&L.w>0&&L.h>0&&!PSD_SKIP.test(L.name)&&!(L.path||[]).some(n=>PSD_SKIP.test(n)));
     if(!art.length){skipped.push(f.name+': 도안 레이어가 없어요');continue;}
     const k=fr.k,pl=fr.pl,done=new Set();let cnt=0;
     for(const place of pl.places){const p=place.p;if(done.has(p.id))continue;const M=place.M;
-      const P=[k*M[0],k*M[1],k*M[2],k*M[3],k*(M[4]-pl.ox),k*(M[5]-pl.oy)];const face=faceArt(p),fb=bbox(face);
+      const P=place.P||[k*M[0],k*M[1],k*M[2],k*M[3],k*(M[4]-pl.ox),k*(M[5]-pl.oy)];const face=faceArt(p),fb=bbox(face);
       const pts=face.map(q=>[P[0]*q[0]+P[2]*q[1]+P[4],P[1]*q[0]+P[3]*q[1]+P[5]]),pb=bbox(pts);
       const hits=art.filter(L=>L.left<pb[2]&&L.left+L.w>pb[0]&&L.top<pb[3]&&L.top+L.h>pb[1]);if(!hits.length)continue;
       // 레이어 그대로: PSD 레이어마다 따로 피스에 올림 (이름·불투명도·혼합 모드·숨김·클리핑 유지)
@@ -2157,7 +2186,7 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
   window._pres=res.map(c=>({f:c.e.f.name,pid:c.p.id,sc:(c.M2sc||0),ds:c.e.psd.ds,W:c.e.psd.W,H:c.e.psd.H,sx:c.sx,sy:c.sy,tx:c.tx,ty:c.ty,Msc:c._Msc,dpiLock:!!c.dpiLock,iou:c.iou}));
   return {res,miss:entries.filter(e=>!res.some(r=>r.e===e))};}
 {const _imp=importPSDs;importPSDs=async function(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을 불러오세요');return;}const frameFiles=[],piece=[],bad=[];
-  for(const f of files){msg(`PSD 읽는 중… ${f.name}`);await new Promise(r=>setTimeout(r,10));try{const psd=await readPSD(await f.arrayBuffer());if(psdFrame(psd))frameFiles.push(f);else piece.push({f,psd});}catch(e){bad.push(f.name+': '+e.message);}}
+  for(const f of files){msg(`PSD 읽는 중… ${f.name}`);await new Promise(r=>setTimeout(r,10));try{const psd=await readPSD(await f.arrayBuffer());if(psdLinePlaces(psd)||psdFrame(psd))frameFiles.push(f);else piece.push({f,psd});}catch(e){bad.push(f.name+': '+e.message);}}
   if(frameFiles.length)await _imp(frameFiles);
   if(piece.length){{const out=[];for(const e of piece){const parts=splitPSDPieces(e);if(parts&&parts.length>1){out.push(...parts);msg(`${e.f.name}: 피스 ${parts.length}개 발견`);}else out.push(e);}piece.length=0;piece.push(...out);}msg(`피스별 PSD ${piece.length}개 모양 비교 중…`);await new Promise(r=>setTimeout(r,20));pushUndo();let r;try{r=await importPiecePSDs(piece);}catch(err){msg('PSD 처리 중 오류: '+(err&&err.message||err)+' — 파일이 너무 크면 포토샵에서 이미지 크기를 줄이거나 레이어를 병합해 다시 저장해보세요');return;}S.mk.tex=null;renderAll();if(S.view==='marker')renderMarker();
     const lst=r.res.map(c=>`${c.e.f.name.replace(/\.ps[db]$/i,'')}→${B(c.p).name}${c.p.mir?'(반전)':''} ${c.forced?'(선택한 피스에 맞춤)':Math.round(c.iou*100)+'%'}`).join(', ');

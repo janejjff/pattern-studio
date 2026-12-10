@@ -3151,18 +3151,18 @@ function torsoAt(y){if(y<TORSO[0][0]||y>TORSO[TORSO.length-1][0])return null;for
 const SHC={r:62,a:[55,1475],b:[198,1405]};
 function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}
 function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
-  const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w);if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;}}
+  const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w);if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;return true;}return false;}
 function armAxis(side){const a=BODY.armAng*Math.PI/180;const s0=[side*(BODY.rx+25),BODY.sh-40,0];const dir=[side*Math.sin(a),-Math.cos(a),0];return {s0,dir,e:[s0[0]+dir[0]*BODY.armLen,s0[1]+dir[1]*BODY.armLen,0]};}
-function collide(p){const th=7;
-  const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;}}
-  for(const side of [-1,1]){const [a,b]=shSeg(side);capPush(p,a,b,SHC.r+th);}
-  if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;}}
-  for(const side of [-1,1]){const A=armAxis(side);capPush(p,A.s0,A.e,BODY.armR+th);}}
+function collide(p){const th=7;let hit=false;
+  const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;hit=true;}}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);if(capPush(p,a,b,SHC.r+th))hit=true;}
+  if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;hit=true;}}
+  for(const side of [-1,1]){const A=armAxis(side);if(capPush(p,A.s0,A.e,BODY.armR+th))hit=true;}return hit;}
 // 몸 표면의 앞뒤 두께(z) — 처음 배치 때 윗부분을 몸에 붙여 놓는 데 씀
 function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2));
   for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);if(d<SHC.r)z=Math.max(z,Math.sqrt(SHC.r**2-d*d));}
   if(y>1420&&y<BODY.neck&&Math.abs(x)<58)z=Math.max(z,Math.sqrt(58*58-x*x));return z;}
-function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+40;
+function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+95;
   const wrap=(R,ang0,dir,xx,yy)=>{const a=ang0+dir*xx/R;return [R*Math.sin(a),yy,R*Math.cos(a)];};
   const y=top-(q[1]-bb[1]);
   if(role==='back'){return wrap(205,Math.PI,1,q[0]-cx,y);}
@@ -3176,7 +3176,7 @@ function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[
 function straightSide(P,bb){const w=bb[2]-bb[0],ext=f=>{const ys=P.filter(f).map(q=>q[1]);return ys.length?Math.max(...ys)-Math.min(...ys):0;};
   const L=ext(q=>q[0]<bb[0]+w*0.04),R=ext(q=>q[0]>bb[2]-w*0.04);return L>=R?'L':'R';}
 function bodyPos(role,q,bb,st,flip,tp){let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
-    const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+40-(q[1]-bb[1]),R*Math.cos(ang)];}
+    const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+95-(q[1]-bb[1]),R*Math.cos(ang)];}
   else r=place3D(role,q,bb,flip);
   // 어깨: 앞·뒤판 윗부분을 어깨 위로 접어 넘김 (처음부터 어깨선끼리 가깝게)
   // 가슴 위쪽은 몸 표면(어깨 경사·목)에 붙여서 시작 — 목둘레 곡선은 그대로
@@ -3188,7 +3188,7 @@ function topProf(P,bb){const n=48,w=bb[2]-bb[0],T=new Array(n+1).fill(1e9);for(l
 function sleeveSide(pid){let sx=0;for(const sm of V.seams){const all=sm.A.concat(sm.B);if(!all.some(id=>id.startsWith(pid+':')))continue;
     for(const id of all){const sg=segById(id);if(!sg||sg.pid===pid)continue;const role=V.roles[sg.pid]||'none';if(!/^(front|back)/.test(role))continue;const o=V.segs.get(sg.pid),bb=bbox(o.P),st=straightSide(o.P,bb);
       const q=sg.pts[Math.floor(sg.pts.length/2)];const ps=bodyPos(role,q,bb,st);if(ps)sx+=ps[0];}}return sx;}
-function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=18;let seamD=0;const pieces=[];const X=[];const pinfo=new Map();
+function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;const pieces=[];const X=[];const pinfo=new Map();
   for(const [pid,o] of V.segs){let role=V.roles[pid]||'none';if(role==='none')continue;const p=S.pieces.find(q=>q.id===pid);const P=o.P,bb=bbox(P);const M=meshPiece(P,h);
     const st=straightSide(P,bb);if(role.startsWith('sleeve')){const sx=sleeveSide(pid);if(sx)role=sx>0?'sleeveR':'sleeveL';}
     const off=X.length/3;const uv=[];const fb=bbox(faceArt(p));
@@ -3198,7 +3198,9 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=18;let seamD=0;con
     const pc={pid,p,role,P,M,off,n,tris,uv};pieces.push(pc);pinfo.set(pid,pc);}
   const N=X.length/3;const Xp=new Float32Array(X),Xo=new Float32Array(X);
   // 거리 제약: 삼각형 변 (원래 2D 길이)
-  const ek=new Set(),E=[];for(const pc of pieces){for(const t of pc.tris)for(const [a,b] of [[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]]){const k=a<b?a*1e6+b:b*1e6+a;if(ek.has(k))continue;ek.add(k);const qa=pc.M.pts[a-pc.off],qb=pc.M.pts[b-pc.off];E.push(a,b,Math.hypot(qa[0]-qb[0],qa[1]-qb[1]));}}
+  const ek=new Set(),E=[];for(const pc of pieces){for(const t of pc.tris)for(const [a,b] of [[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]]){const k=a<b?a*1e6+b:b*1e6+a;if(ek.has(k))continue;ek.add(k);const qa=pc.M.pts[a-pc.off],qb=pc.M.pts[b-pc.off];const ex=qb[0]-qa[0],ey=qb[1]-qa[1],L=Math.hypot(ex,ey);
+    // 원단 결: 세로(경사)·가로(위사) 방향은 거의 안 늘어나고, 사선(바이어스)은 잘 늘어남
+    const c2=L>0?Math.abs((ex*ex-ey*ey)/(L*L)):1;E.push(a,b,L,0.3+0.7*c2*c2);}}
   // 굽힘(약하게): 삼각형 쌍의 마주보는 꼭짓점
   const em=new Map(),Bd=[];for(const pc of pieces)for(const t of pc.tris)for(const [a,b,c] of [[t[0],t[1],t[2]],[t[1],t[2],t[0]],[t[2],t[0],t[1]]]){const k=a<b?a*1e6+b:b*1e6+a;if(em.has(k)){const d=em.get(k);const qc=pc.M.pts[c-pc.off],qd=pc.M.pts[d-pc.off];Bd.push(c,d,Math.hypot(qc[0]-qd[0],qc[1]-qd[1]));}else em.set(k,c);}
   // 봉제 제약: A쪽 외곽점 ↔ B쪽 같은 비율 위치 (방향은 반대로)
@@ -3244,15 +3246,17 @@ function mm3(A,B){const C=new Array(9).fill(0);for(let r=0;r<3;r++)for(let c=0;c
 // 소매를 팔에 감는 방향(앞·뒤)은 봉제선이 가장 가까워지는 쪽으로
 function buildSimBest(){const sl=[...V.segs.keys()].filter(pid=>(V.roles[pid]||'').startsWith('sleeve'));let best=null;
   const combos=1<<Math.min(sl.length,3);for(let m=0;m<combos;m++){const f={};sl.forEach((pid,i)=>{if(i<3)f[pid]=!!(m>>i&1);});let sim=buildSim(f);for(let r=0;r<2;r++){const s2=buildSim(f,sleeveXf(sim));if(s2.seamD<sim.seamD)sim=s2;else break;}if(!best||sim.seamD<best.seamD)best=sim;}return best;}
-function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=sim.t<600?0:-0.12;const damp=0.985;
+function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=(sim.t<120?0:-0.16*Math.min(1,(sim.t-120)/150))*(V.gScale??1);/* 봉제가 대부분 붙은 뒤 중력 */const damp=0.985;
   for(let i=0;i<N;i++){const j=i*3;for(let c=0;c<3;c++){const v=(X[j+c]-Xo[j+c])*damp;Xo[j+c]=X[j+c];X[j+c]+=v+(c===1?g:0);}}
   const seamK=Math.min(1,0.2+sim.t/200);
   for(let it=0;it<10;it++){
-    for(let e=0;e<E.length;e+=3){const a=E[e]*3,b=E[e+1]*3,r=E[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;const f=(d-r)/d*0.5*(d>r?1:0.6);X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
+    for(let e=0;e<E.length;e+=4){const a=E[e]*3,b=E[e+1]*3,r=E[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;const f=(d-r)/d*0.5*E[e+3]*(d>r?1:0.5);X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
     if(it%2===0)for(let e=0;e<Bd.length;e+=3){const a=Bd[e]*3,b=Bd[e+1]*3,r=Bd[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;if(d>r)continue;const f=(d-r)/d*0.5*0.15;X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
     for(let s=0;s<SP.length;s+=2){const a=SP[s]*3,b=SP[s+1]*3;const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<1e-6)continue;
       const mv=Math.min(d*seamK*0.5,sim.t<300?2.5:20)/d;X[a]+=dx*mv;X[a+1]+=dy*mv;X[a+2]+=dz*mv;X[b]-=dx*mv;X[b+1]-=dy*mv;X[b+2]-=dz*mv;}
-    const p=[0,0,0];for(let i=0;i<N;i++){const j=i*3;p[0]=X[j];p[1]=X[j+1];p[2]=X[j+2];collide(p);X[j]=p[0];X[j+1]=p[1];X[j+2]=p[2];}}
+    const p=[0,0,0];for(let i=0;i<N;i++){const j=i*3;p[0]=X[j];p[1]=X[j+1];p[2]=X[j+2];const hit=collide(p);X[j]=p[0];X[j+1]=p[1];X[j+2]=p[2];
+      // 마찰: 몸에 닿은 점은 미끄러지지 않게 속도를 크게 줄임 (어깨에 걸려 있게)
+      if(hit&&it===9){Xo[j]=X[j]-(X[j]-Xo[j])*0.15;Xo[j+1]=X[j+1]-(X[j+1]-Xo[j+1])*0.15;Xo[j+2]=X[j+2]-(X[j+2]-Xo[j+2])*0.15;}}}
   // 속도 제한(폭주 방지)
   for(let i=0;i<N*3;i+=3){const vx=X[i]-Xo[i],vy=X[i+1]-Xo[i+1],vz=X[i+2]-Xo[i+2];const v=Math.sqrt(vx*vx+vy*vy+vz*vz);if(v>8){const k=8/v;Xo[i]=X[i]-vx*k;Xo[i+1]=X[i+1]-vy*k;Xo[i+2]=X[i+2]-vz*k;}}}
 // ── three.js
@@ -3274,7 +3278,7 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
   if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0x2a2a2a);
-    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x444444,0.9));const dl=new THREE.DirectionalLight(0xffffff,0.8);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.4);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
+    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x777777,1.25));const dl=new THREE.DirectionalLight(0xffffff,1.0);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.6);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
     el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;if(drag[2]===2||e.shiftKey){T.orb.tgt[1]+=dy*2;}else{T.orb.th-=dx*0.008;T.orb.ph=Math.max(-1.2,Math.min(1.2,T.orb.ph+dy*0.006));}});

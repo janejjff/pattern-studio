@@ -1,7 +1,7 @@
 {
   "name": "pattern-studio",
   "productName": "패턴 스튜디오",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "description": "의류 패턴 피스 도안 에디터 — EMF·AI 실사이즈, 도안 편집, 마카, PSD 출력",
   "main": "electron/main.js",
   "author": "재인",

@@ -3144,16 +3144,24 @@ function meshPiece(P,h){const pts=[];const bIdx=[];// 외곽: 간격 h로 다시
 // 외곽 다각형의 꼭짓점 인덱스 → 외곽 길이 위치
 function sAt(M,P,q){let best=0,bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-q[0],a[1]+t*dy-q[1]);if(d<bd){bd=d;best=M.cum[i]+t*(M.cum[i+1]-M.cum[i]);}}return best;}
 // ── 마네킹 (mm, y 위)
-const BODY={hip:900,sh:1440,neck:1560,rx:165,rz:118,armR:46,armLen:560,armAng:38};
+const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:50,armLen:580,armAng:40};
+// 사람 형태 몸(계산용): 높이별 몸통 단면(타원) + 경사진 어깨 캡슐 + 목 + 팔 캡슐
+const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
+function torsoAt(y){if(y<TORSO[0][0]||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
+const SHC={r:62,a:[55,1475],b:[198,1405]};
+function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}
+function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
+  const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w);if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;}}
 function armAxis(side){const a=BODY.armAng*Math.PI/180;const s0=[side*(BODY.rx+25),BODY.sh-40,0];const dir=[side*Math.sin(a),-Math.cos(a),0];return {s0,dir,e:[s0[0]+dir[0]*BODY.armLen,s0[1]+dir[1]*BODY.armLen,0]};}
-function collide(p){// 몸통(타원기둥) + 어깨(타원 반구) + 목 + 팔 캡슐 — 바깥으로만 밀어냄 (화면엔 안 보이는 몸)
-  const th=7;const x=p[0],y=p[1],z=p[2];const shY=BODY.sh-110;
-  if(y>BODY.hip-200&&y<=shY){const k=Math.hypot(x/(BODY.rx+th),z/(BODY.rz+th));if(k<1&&k>1e-6){p[0]=x/k;p[2]=z/k;}}
-  else if(y>shY&&y<BODY.sh+40){const ry=135;const k=Math.hypot(x/(BODY.rx+th),(y-shY)/ry,z/(BODY.rz+th));if(k<1&&k>1e-6){p[0]=x/k;p[1]=shY+(y-shY)/k;p[2]=z/k;}}
-  if(y>BODY.sh&&y<BODY.neck+40){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;}}
-  for(const side of [-1,1]){const A=armAxis(side);const v=[p[0]-A.s0[0],p[1]-A.s0[1],p[2]-A.s0[2]];let t=v[0]*A.dir[0]+v[1]*A.dir[1]+v[2]*A.dir[2];if(t<-30||t>BODY.armLen+40)continue;t=Math.max(0,Math.min(BODY.armLen,t));
-    const c=[A.s0[0]+A.dir[0]*t,A.s0[1]+A.dir[1]*t,A.s0[2]];const w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]];const d=Math.hypot(...w),r=BODY.armR+th;if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;}}}
-// ── 처음 배치: 역할별로 몸에 감싸듯
+function collide(p){const th=7;
+  const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;}}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);capPush(p,a,b,SHC.r+th);}
+  if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;}}
+  for(const side of [-1,1]){const A=armAxis(side);capPush(p,A.s0,A.e,BODY.armR+th);}}
+// 몸 표면의 앞뒤 두께(z) — 처음 배치 때 윗부분을 몸에 붙여 놓는 데 씀
+function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2));
+  for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);if(d<SHC.r)z=Math.max(z,Math.sqrt(SHC.r**2-d*d));}
+  if(y>1420&&y<BODY.neck&&Math.abs(x)<58)z=Math.max(z,Math.sqrt(58*58-x*x));return z;}
 function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+40;
   const wrap=(R,ang0,dir,xx,yy)=>{const a=ang0+dir*xx/R;return [R*Math.sin(a),yy,R*Math.cos(a)];};
   const y=top-(q[1]-bb[1]);
@@ -3171,7 +3179,8 @@ function bodyPos(role,q,bb,st,flip,tp){let r=null;if(/^(front|back)[LR]$/.test(r
     const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+40-(q[1]-bb[1]),R*Math.cos(ang)];}
   else r=place3D(role,q,bb,flip);
   // 어깨: 앞·뒤판 윗부분을 어깨 위로 접어 넘김 (처음부터 어깨선끼리 가깝게)
-  if(r&&tp&&/^(front|back)/.test(role)){const d=q[1]-tp(q[0]),D=120;if(d<D){const u=Math.max(0,d)/D;r[2]*=0.14+0.86*Math.pow(u,0.75);r[1]+=(1-u)*18;}}
+  // 가슴 위쪽은 몸 표면(어깨 경사·목)에 붙여서 시작 — 목둘레 곡선은 그대로
+  if(r&&/^(front|back)/.test(role)&&r[1]>1280){const dz=bodyDepth(r[0],r[1])+16,az=Math.abs(r[2]);if(az>dz){const s=Math.min(1,(r[1]-1280)/120);r[2]=Math.sign(r[2])*(az-(az-dz)*s);}}
   return r;}
 function topProf(P,bb){const n=48,w=bb[2]-bb[0],T=new Array(n+1).fill(1e9);for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const st=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/4));for(let k=0;k<=st;k++){const x=a[0]+(b[0]-a[0])*k/st,y=a[1]+(b[1]-a[1])*k/st;const j=Math.round((x-bb[0])/w*n);if(j>=0&&j<=n&&y<T[j])T[j]=y;}}
   return x=>{const f=Math.max(0,Math.min(n,(x-bb[0])/w*n)),j=Math.floor(f),k=Math.min(n,j+1);return T[j]+(T[k]-T[j])*(f-j);};}
@@ -3251,17 +3260,22 @@ function loadThree(){if(window.THREE)return Promise.resolve();return new Promise
 async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(100,25.4*2048/Math.max(W,H)));
   await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,true);}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
   const t=new THREE.CanvasTexture(c);t.anisotropy=4;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
-function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xd9d4cc,roughness:0.9});
-  const tor=new THREE.CylinderGeometry(1,1,BODY.sh-BODY.hip,40,8,false);const tm=new THREE.Mesh(tor,mat);tm.scale.set(BODY.rx,1,BODY.rz);tm.position.y=(BODY.sh+BODY.hip)/2;grp.add(tm);
-  const sh=new THREE.SphereGeometry(1,40,16,0,Math.PI*2,0,Math.PI/2);const sm=new THREE.Mesh(sh,mat);sm.scale.set(BODY.rx,135,BODY.rz);sm.position.y=BODY.sh-110;grp.add(sm);
-  const nk=new THREE.Mesh(new THREE.CylinderGeometry(55,60,160,24),mat);nk.position.y=BODY.sh+90;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+120;grp.add(hd);
-  for(const side of [-1,1]){const A=armAxis(side);const g=new THREE.CylinderGeometry(BODY.armR*0.85,BODY.armR,BODY.armLen,20);const m=new THREE.Mesh(g,mat);m.position.set((A.s0[0]+A.e[0])/2,(A.s0[1]+A.e[1])/2,0);m.rotation.z=side*BODY.armAng*Math.PI/180;grp.add(m);
-    const j=new THREE.Mesh(new THREE.SphereGeometry(BODY.armR+4,20,14),mat);j.position.set(A.s0[0],A.s0[1],0);grp.add(j);}
-  const hip=new THREE.Mesh(new THREE.CylinderGeometry(1,0.9,260,40),mat);hip.scale.set(BODY.rx,1,BODY.rz);hip.position.y=BODY.hip-130;grp.add(hip);return grp;}
+function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xd9d4cc,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
+  const seg=40,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=25)ys.push(y);const pos=[],idx=[];
+  for(const y of ys){const T=torsoAt(y);for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;pos.push(T[0]*Math.sin(a),y,T[1]*Math.cos(a));}}
+  for(let r=0;r<ys.length-1;r++)for(let i=0;i<seg;i++){const a=r*(seg+1)+i,b=a+seg+1;idx.push(a,b,a+1,a+1,b,b+1);}
+  const ci=pos.length/3;const yt=ys[ys.length-1];pos.push(0,yt,0);for(let i=0;i<seg;i++){const a=(ys.length-1)*(seg+1)+i;idx.push(a,ci,a+1);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));
+  const cap=(a,b,r)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,L,8,20),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);};
+  for(const side of [-1,1]){const [a,b]=shSeg(side);cap(a,b,SHC.r);const A=armAxis(side);cap(A.s0,A.e,BODY.armR);}
+  const nk=new THREE.Mesh(new THREE.CylinderGeometry(52,58,200,24),mat);nk.position.y=1520;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+110;grp.add(hd);
+  return grp;}
+function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
   if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0x2a2a2a);
     T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x444444,0.9));const dl=new THREE.DirectionalLight(0xffffff,0.8);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.4);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
-    T.body=bodyMesh();T.body.visible=!!V.showBody;T.scene.add(T.body);T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
+    T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
     el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;if(drag[2]===2||e.shiftKey){T.orb.tgt[1]+=dy*2;}else{T.orb.th-=dx*0.008;T.orb.ph=Math.max(-1.2,Math.min(1.2,T.orb.ph+dy*0.006));}});
     el.addEventListener('contextmenu',e=>e.preventDefault());el.addEventListener('wheel',e=>{e.preventDefault();T.orb.r=Math.max(800,Math.min(9000,T.orb.r*(e.deltaY>0?1.1:0.9)));},{passive:false});}
@@ -3284,7 +3298,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dLink" title="A(클릭)·B(Shift+클릭)로 고른 변을 연결">연결</button>
     <button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dBody"> 마네킹</label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -3304,7 +3318,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dAuto').onclick=()=>{V.seams=autoSeams();V.selA=[];V.selB=[];save();draw2D();msg(`봉제선 ${V.seams.length}개를 추천했어요 — 틀린 곳은 클릭해서 고치세요`);};
   $$('v3dSew').onclick=()=>{if(!V.seams.length)V.seams=autoSeams();draw2D();start3D().catch(e=>msg(e.message));};
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
-  $$('v3dBody').onchange=e=>{V.showBody=e.target.checked;if(V.three&&V.three.body)V.three.body.visible=V.showBody;};
+  $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.selA=[];V.selB=[];V.pick=null;draw2D();}if(e.key==='Enter')$$('v3dLink').click();if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();}}},true);}
 function save(){S.v3d={seams:V.seams,roles:V.roles};}

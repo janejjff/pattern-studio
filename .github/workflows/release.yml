@@ -2,7 +2,7 @@ name: 편집기 바뀌면 데스크톱 앱 새 버전 자동 발행
 on:
   push:
     branches: [main]
-    paths: ['index.html', 'mobile.html', 'electron/**', 'package.json']
+    paths: ['index.html', 'mobile.html', 'electron/**', 'package.json', 'vendor/**']
   workflow_dispatch:
 permissions:
   contents: write

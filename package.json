@@ -27,7 +27,8 @@
       "sw.js",
       "icons/**",
       "electron/**",
-      "package.json"
+      "package.json",
+      "vendor/**"
     ],
     "directories": {
       "output": "dist"

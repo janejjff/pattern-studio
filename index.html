@@ -3355,7 +3355,9 @@ function sleeveSide(pid){let sx=0;for(const sm of V.seams){const all=sm.A.concat
       const q=sg.pts[Math.floor(sg.pts.length/2)];const ps=bodyPos(role,q,bb,st);if(ps)sx+=ps[0];}}return sx;}
 function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;const pieces=[];const X=[];const pinfo=new Map();
   V.mode=Object.values(V.roles).some(r=>r.startsWith('pants')||r.startsWith('skirt'))?'pants':'top';
-  for(const [pid,o] of V.segs){let role=V.roles[pid]||'none';if(role==='none'||role==='patch')continue;const p=S.pieces.find(q=>q.id===pid);const P=o.P,bb=bbox(P);const M=meshPiece(P,h);
+  // 봉제가 하나도 없는 피스는 3D에 넣지 않음 (붙을 데가 없어 떨어짐) — 주머니는 '주머니(올리기)'로
+  const sewn=new Set();for(const sm of V.seams)for(const id of sm.A.concat(sm.B))sewn.add(id.split(':')[0]);V.unsewn=[];
+  for(const [pid,o] of V.segs){let role=V.roles[pid]||'none';if(role==='none'||role==='patch')continue;if(V.seams.length&&!sewn.has(pid)){V.unsewn.push(pid);continue;}const p=S.pieces.find(q=>q.id===pid);const P=o.P,bb=bbox(P);const M=meshPiece(P,h);
     const st=straightSide(P,bb);if(role.startsWith('sleeve')){const sx=sleeveSide(pid);if(sx)role=sx>0?'sleeveR':'sleeveL';}
     const off=X.length/3;const uv=[];const fb=bbox(faceArt(p));
     const tp=topProf(P,bb);for(const q of M.pts){let pos=bodyPos(role,q,bb,st,flips[pid],tp,P,pid)||[q[0],BODY.sh-(q[1]-bb[1]),400];const T=xf[pid];if(T)pos=applyXf(T,pos);X.push(...pos);
@@ -3400,7 +3402,7 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;con
     const p=S.pieces.find(q=>q.id===pid);const P=o.P,bb=bbox(P),c0=[(bb[0]+bb[2])/2,(bb[1]+bb[3])/2];const M=meshPiece(P,10);const fb=bbox(faceArt(p));const bind=[],uv=[];
     for(const q of M.pts){const hq=[q[0]-c0[0]+PT[pid].x,q[1]-c0[1]+PT[pid].y];let best=null;
       for(const t of hp.M.tris){const a=hp.M.pts[t[0]],b=hp.M.pts[t[1]],c=hp.M.pts[t[2]];const d=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(d)<1e-9)continue;
-        let l0=((b[1]-c[1])*(hq[0]-c[0])+(c[0]-b[0])*(hq[1]-c[1]))/d,l1=((c[1]-a[1])*(hq[0]-c[0])+(a[0]-c[0])*(hq[1]-c[1]))/d,l2=1-l0-l1;const out=Math.max(0,-l0)+Math.max(0,-l1)+Math.max(0,-l2);
+        let l0=((b[1]-c[1])*(hq[0]-c[0])+(c[0]-b[0])*(hq[1]-c[1]))/d,l1=((c[1]-a[1])*(hq[0]-c[0])+(a[0]-c[0])*(hq[1]-c[1]))/d,l2=1-l0-l1;const ins=l0>=-1e-6&&l1>=-1e-6&&l2>=-1e-6;const out=ins?0:1+Math.hypot((a[0]+b[0]+c[0])/3-hq[0],(a[1]+b[1]+c[1])/3-hq[1]);
         if(!best||out<best.out){best={out,t,l:[l0,l1,l2]};if(out===0)break;}}
       if(best.out>0){let l=best.l.map(v=>Math.max(0,v));const sm=l[0]+l[1]+l[2]||1;best.l=l.map(v=>v/sm);}bind.push([best.t[0],best.t[1],best.t[2],...best.l]);
       uv.push((q[0]-fb[0])/(fb[2]-fb[0]),1-(q[1]-fb[1])/(fb[3]-fb[1]));}
@@ -3491,7 +3493,7 @@ async function start3D(){const box=$$('v3dView');await loadThree();const T=V.thr
     const idx=[];for(const t of pa.M.tris)idx.push(t[0],t[2],t[1]);geo.setIndex(idx);let tex=V.tex.get(pa.p.id);if(!tex){tex=await pieceTexture(pa.p);V.tex.set(pa.p.id,tex);}
     const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:0.85,polygonOffset:true,polygonOffsetFactor:-2}));m.userData.pa=pa;T.scene.add(m);T.patch.push(m);}
   if(V.mode==='pants'){T.orb.tgt=[0,620,0];T.orb.r=Math.max(T.orb.r,3600);}else{T.orb.tgt=[0,1200,0];}
-  syncMeshes();V.run=true;loop();}
+  syncMeshes();V.run=true;loop();if(V.unsewn&&V.unsewn.length)msg(`봉제 안 된 피스 ${V.unsewn.length}개는 3D에서 뺐어요 — 주머니는 역할을 '주머니(올리기)'로 바꿔 몸판 위에 끌어다 놓으세요`);}
 function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array;pos.set(X.subarray(pc.off*3,(pc.off+pc.n)*3));m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();}}
 function syncPatches(){const T=V.three;if(!T||!T.patch||!V.sim)return;const X=V.sim.X;for(const m of T.patch){const pa=m.userData.pa,pos=m.geometry.attributes.position.array,off=pa.host.off;
     for(let i=0;i<pa.bind.length;i++){const [a,b,c,l0,l1,l2]=pa.bind[i];const A=(a+off)*3,Bq=(b+off)*3,C=(c+off)*3;

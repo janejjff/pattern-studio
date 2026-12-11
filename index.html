@@ -3144,7 +3144,7 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
     const tp=topProf(P,bb),yc=tp(bb[0]+w/2),ys=Math.min(tp(bb[0]+w*0.2),tp(bb[0]+w*0.8)),dome=(Math.min(tp(bb[0]+w*0.06),tp(bb[0]+w*0.94))-yc)/h,dip=(yc-ys)/h;
     // 양옆 세로 길이 비슷한지 (소매는 밑선 두 개가 같음, 반쪽 앞판은 가운데선이 옆선보다 훨씬 김)
     const ext=f=>{const ys2=P.filter(f).map(q=>q[1]);return ys2.length?Math.max(...ys2)-Math.min(...ys2):0;};const eL=ext(q=>q[0]<bb[0]+w*0.06),eR=ext(q=>q[0]>bb[2]-w*0.06);const sideR=Math.min(eL,eR)/(Math.max(eL,eR)||1);
-    return {p,w,h,area:Math.abs(polyArea(P)),sym,dome,dip,sideR};});
+    return {p,w,h,area:Math.abs(polyArea(P)),sym,dome,dip,sideR,rect:Math.abs(polyArea(P))>w*h*0.96};});
   const maxA=Math.max(...info.map(i=>i.area));const artN=p=>p.art.filter(a=>a.vis!==false).length;
   // 바지: 세로로 긴 큰 피스(다리판)가 두 종류 이상 → 넓은 쪽이 뒤판
   {const legs=info.filter(i=>i.h>i.w*2.2&&i.area>maxA*0.45);const bases=[...new Set(legs.map(i=>i.p.base))];
@@ -3154,9 +3154,9 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
       // 허리밴드가 반전 짝만 있으면 그걸로
       if(!Object.values(R).includes('band')){const bi=info.find(i=>Math.max(i.w,i.h)>450&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*6);if(bi)R[bi.p.id]='band';}
       return R;}}
-  const isSleeve=i=>i.sym>0.8&&i.dome>0.06&&i.sideR>0.8&&i.area>maxA*0.12;
+  const isSleeve=i=>i.sym>0.8&&i.dome>0.06&&i.sideR>0.45&&i.area>maxA*0.12;
   // 좌우대칭 큰 몸판(통판): 피스 종류(base)별로 하나씩 — 목둘레가 얕은 쪽이 뒤판, 깊은 쪽이 앞판
-  const full=[],seen=new Set();for(const i of info.filter(i=>!isSleeve(i)&&i.sym>0.9&&i.dip>-0.01&&i.area>maxA*0.6).sort((a,b)=>b.area-a.area)){if(seen.has(i.p.base))continue;seen.add(i.p.base);full.push(i);}
+  const full=[],seen=new Set();for(const i of info.filter(i=>!isSleeve(i)&&!i.rect&&i.sym>0.9&&i.dip>-0.01&&i.area>maxA*0.6).sort((a,b)=>b.area-a.area)){if(seen.has(i.p.base))continue;seen.add(i.p.base);full.push(i);}
   const pickOf=base=>info.filter(i=>i.p.base===base).map(i=>i.p).sort((a,b)=>artN(b)-artN(a))[0];
   let back=null,front=null;if(full.length>=2){const two=full.slice(0,2).sort((a,b)=>a.dip-b.dip);back=two[0];front=two[1];}else if(full.length===1)back=full[0];
   const backPick=back?pickOf(back.p.base):null,frontPick=front?pickOf(front.p.base):null;

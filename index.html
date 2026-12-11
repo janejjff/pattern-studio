@@ -3149,8 +3149,11 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
   // 바지: 세로로 긴 큰 피스(다리판)가 두 종류 이상 → 넓은 쪽이 뒤판
   {const legs=info.filter(i=>i.h>i.w*2.2&&i.area>maxA*0.45);const bases=[...new Set(legs.map(i=>i.p.base))];
     if(bases.length>=2){const wOf=b=>Math.max(...legs.filter(i=>i.p.base===b).map(i=>i.w));bases.sort((a,b)=>wOf(b)-wOf(a));
-      for(const i of info){let r='none';if(i.p.base===bases[0])r=i.p.mir?'pantsBL':'pantsBR';else if(i.p.base===bases[1])r=i.p.mir?'pantsFL':'pantsFR';
-        else if(Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5)r='band';R[i.p.id]=r;}
+      // 요크: 뒤판 윗너비와 폭이 비슷한 낮은 쐐기 모양
+      const bk=legs.find(i=>i.p.base===bases[0]);let bTop=0;if(bk){const P0=outline(bk.p),b0=bbox(P0);const I0=legInfo(P0,b0);const rw=I0.row(b0[1]+(b0[3]-b0[1])*0.02);bTop=rw?rw[1]-rw[0]:0;}
+      const isYoke=i=>bTop&&Math.abs(i.w-bTop)<bTop*0.22&&i.h<i.w*0.6&&i.h>15&&!(Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5);
+      for(const i of info){let r='none';if(i.p.base===bases[0])r=i.p.mir?'pantsBL':'pantsBR';else if(i.p.base===bases[1])r=i.p.mir?'pantsFL':'pantsFR';else if(isYoke(i))r='yoke';
+        else if(r==='none'&&Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5)r='band';R[i.p.id]=r;}
       // 허리밴드가 반전 짝만 있으면 그걸로
       if(!Object.values(R).includes('band')){const bi=info.find(i=>Math.max(i.w,i.h)>450&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*6);if(bi)R[bi.p.id]='band';}
       return R;}}
@@ -3172,7 +3175,7 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
   if(!back){const halves=info.filter(i=>R[i.p.id].startsWith('back'));const bases=[...new Set(halves.map(i=>i.p.base))];
     if(bases.length>1){bases.sort((a,b)=>halves.find(i=>i.p.base===b).area-halves.find(i=>i.p.base===a).area);for(const i of halves)if(i.p.base!==bases[0])R[i.p.id]=i.p.mir?'frontL':'frontR';}}
   return R;}
-const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',pantsFL:'바지 앞(왼)',pantsFR:'바지 앞(오른)',pantsBL:'바지 뒤(왼)',pantsBR:'바지 뒤(오른)',band:'허리밴드',skirtF:'스커트 앞(겉)',skirtB:'스커트 뒤(겉)',patch:'주머니(올리기)',none:'빼기'};
+const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',pantsFL:'바지 앞(왼)',pantsFR:'바지 앞(오른)',pantsBL:'바지 뒤(왼)',pantsBR:'바지 뒤(오른)',band:'허리밴드',yoke:'요크(뒤)',skirtF:'스커트 앞(겉)',skirtB:'스커트 뒤(겉)',patch:'주머니(올리기)',none:'빼기'};
 // ── 자동 봉제 추천: 길이가 같은 변끼리 (1:1), 소매산 = 앞+뒤 진동둘레 (1:2)
 function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]==='none'||V.roles[pid]==='patch')continue;segs.push(...o.segs);}
   const used=new Set(),out=[];const roleOf=s=>V.roles[s.pid]||'none';const kind=r=>r.startsWith('sleeve')?'S':(r.startsWith('front')||r.startsWith('pantsF'))?'F':(r.startsWith('back')||r.startsWith('pantsB'))?'B':r==='band'?'W':r==='skirtF'?'KF':r==='skirtB'?'KB':'N';
@@ -3192,12 +3195,21 @@ function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]=
     for(const sg of o.segs){const a=sg.pts[0],b=sg.pts[sg.pts.length-1];const my=sg.pts.reduce((t,q)=>t+q[1],0)/sg.pts.length;if(Math.abs(b[0]-a[0])>Math.abs(b[1]-a[1])*1.5&&my<bb[1]+h*0.12&&(!best||my<best.my))best={sg,my};}
     if(best){if(!isSk)waist.push(best.sg);hem.add(sid(best.sg));}}
   const free=s=>!used.has(sid(s))&&!hem.has(sid(s));
+  // 요크: 아랫선 ↔ 뒤판 윗선, 윗선은 허리밴드로, 뒤 가운데끼리, 앞 옆선 ↔ 뒤 옆선 + 요크 옆
+  {const ys=[...V.segs.keys()].filter(k=>V.roles[k]==='yoke');const sideSeg=pid=>{const o=V.segs.get(pid),bb=bbox(o.P),h=bb[3]-bb[1],I=legInfo(o.P,bb);const c=(bb[0]+bb[2])/2;return o.segs.filter(g=>{const yy=g.pts.map(q=>q[1]);const mx=g.pts.reduce((t,q)=>t+q[0],0)/g.pts.length;return Math.max(...yy)-Math.min(...yy)>h*0.6&&(I.cr==='R'?mx<c:mx>c);}).sort((a,b)=>b.L-a.L)[0];};
+    const ycb=[];for(const yk of ys){const yi=yokeInfo(yk);if(!yi||!yi.top||!yi.bot)continue;const bk=[...V.segs.keys()].find(k=>(V.roles[k]||'').startsWith('pantsB')&&legSign(k)===yi.s);const fr=[...V.segs.keys()].find(k=>(V.roles[k]||'').startsWith('pantsF')&&legSign(k)===yi.s);
+      if(bk){const wi=waist.findIndex(w=>w.pid===bk);if(wi>=0){const bw=waist[wi];out.push({A:[sid(yi.bot)],B:[sid(bw)]});used.add(sid(yi.bot));waist.splice(wi,1,yi.top);hem.add(sid(yi.top));}
+        if(fr&&yi.side){const fs=sideSeg(fr),bs=sideSeg(bk);if(fs&&bs&&free(fs)&&free(bs)){out.push({A:[sid(fs)],B:[sid(bs),sid(yi.side)]});used.add(sid(fs));used.add(sid(bs));used.add(sid(yi.side));}}}
+      if(yi.cb)ycb.push(yi.cb);}
+    if(ycb.length===2){out.push({A:[sid(ycb[0])],B:[sid(ycb[1])]});used.add(sid(ycb[0]));used.add(sid(ycb[1]));}}
   {let bandIds=[...V.segs.keys()].filter(pid=>V.roles[pid]==='band');
     // 밴드 길이가 허리 전체 둘레만큼이면 한 장으로 충분(반전 짝은 안단) → 나머지는 빼기
     if(bandIds.length>=2&&waist.length){const wt=waist.reduce((t,w)=>t+w.L,0);const bl=Math.max(...V.segs.get(bandIds[0]).segs.map(g=>g.L));if(bl>wt*0.7){for(const k of bandIds.slice(1))V.roles[k]='none';bandIds=[bandIds[0]];try{renderRoles();}catch(e){}}}
     if(bandIds.length&&waist.length){
     const lowLong=bid=>{const bs=V.segs.get(bid).segs.slice().sort((a,b)=>b.L-a.L).slice(0,2);const my=g=>g.pts.reduce((t,q)=>t+q[1],0)/g.pts.length;return bs.length===2&&Math.abs(bs[0].L-bs[1].L)<bs[0].L*0.15?(my(bs[0])>my(bs[1])?bs[0]:bs[1]):bs[0];};
-    if(bandIds.length===1){const bsg=lowLong(bandIds[0]);if(bsg){used.add(sid(bsg));out.push({A:[sid(bsg)],B:waist.map(sid)});}}
+    if(bandIds.length===1){const bsg=lowLong(bandIds[0]);if(bsg){used.add(sid(bsg));out.push({A:[sid(bsg)],B:waist.map(sid)});}
+      // 한 장 밴드는 양 끝(짧은 변)을 앞 가운데에서 맞붙임
+      const en=V.segs.get(bandIds[0]).segs.slice().sort((a,b)=>a.L-b.L).slice(0,2);if(en.length===2&&en[1].L<150){out.push({A:[sid(en[0])],B:[sid(en[1])]});used.add(sid(en[0]));used.add(sid(en[1]));}}
     else{for(const bid of bandIds.slice(0,2)){const bsg=lowLong(bid);if(!bsg)continue;const bm=mid.get(sid(bsg));const mine=waist.filter(w=>{const m=mid.get(sid(w));return m&&bm&&Math.sign(m[0])===Math.sign(bm[0]);});if(mine.length){used.add(sid(bsg));out.push({A:[sid(bsg)],B:mine.map(sid)});}}}}}
   // ① 소매 밑선: 같은 소매 안에서 길이가 같고 좌우로 마주 보는 두 변
   for(const [pid,o] of V.segs){if(!(V.roles[pid]||'').startsWith('sleeve'))continue;const bb=bbox(o.P),w=bb[2]-bb[0],h=bb[3]-bb[1];let best=null;
@@ -3319,9 +3331,18 @@ function legInfo(P,bb){const k=P;if(LEGI.has(k))return LEGI.get(k);const row=y=>
   const o=[...V.segs.values()].find(o=>o.P===P);if(o){const h=bb[3]-bb[1];const long=o.segs.filter(sg=>{const ys=sg.pts.map(q=>q[1]);return Math.max(...ys)-Math.min(...ys)>h*0.8;});
     if(long.length===1){const mx=long[0].pts.reduce((t,q)=>t+q[0],0)/long[0].pts.length;cr=mx<(bb[0]+bb[2])/2?'R':'L';}}const info={row,cr,cy:cr==='R'?pr[1]:pl[1]};LEGI.set(k,info);return info;}
 // 바지 다리판이 몸의 어느 쪽 다리인지 (+1 / -1)
-function legSign(pid){const o=V.segs.get(pid),role=V.roles[pid]||'';if(!o||!role.startsWith('pants'))return 0;const bb=bbox(o.P),I=legInfo(o.P,bb);const isF=role.startsWith('pantsF');return isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);}
+function legSign(pid){const o=V.segs.get(pid),role=V.roles[pid]||'';if(role==='yoke'){const yi=yokeInfo(pid);return yi?yi.s:0;}if(!o||!role.startsWith('pants'))return 0;const bb=bbox(o.P),I=legInfo(o.P,bb);const isF=role.startsWith('pantsF');return isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);}
+// 요크: 위아래 긴 변 두 개 + 양끝(뒤 가운데 = 더 높은 쪽, 옆)
+function yokeInfo(pid){const o=V.segs.get(pid);if(!o)return null;if(o._yi)return o._yi;const bb=bbox(o.P),w=bb[2]-bb[0];
+  const ext=f=>{const ys=o.P.filter(f).map(q=>q[1]);return ys.length?Math.max(...ys)-Math.min(...ys):0;};const cb=ext(q=>q[0]<bb[0]+w*0.06)>=ext(q=>q[0]>bb[2]-w*0.06)?'L':'R';
+  const my=g=>g.pts.reduce((t,q)=>t+q[1],0)/g.pts.length,mx=g=>g.pts.reduce((t,q)=>t+q[0],0)/g.pts.length;const L2=o.segs.slice().sort((a,b)=>b.L-a.L).slice(0,2).sort((a,b)=>my(a)-my(b));
+  const ends=o.segs.filter(g=>!L2.includes(g));const cbS=ends.slice().sort((a,b)=>cb==='L'?mx(a)-mx(b):mx(b)-mx(a))[0];const sdS=ends.length>=2?ends.slice().sort((a,b)=>cb==='L'?mx(b)-mx(a):mx(a)-mx(b))[0]:null;
+  return o._yi={top:L2[0],bot:L2[1],cb:cbS,side:sdS,cbSide:cb,s:cb==='R'?1:-1,h:bb[3]-bb[1]};}
+function yokeH(){let h=0;for(const k of V.segs.keys())if(V.roles[k]==='yoke'){const yi=yokeInfo(k);if(yi)h=Math.max(h,yi.h);}return h;}
+function yokePos(q,bb,pid){const yi=yokeInfo(pid),w=bb[2]-bb[0];const t=yi.cbSide==='L'?(bb[2]-q[0])/w:(q[0]-bb[0])/w;const Y=1100-(q[1]-bb[1])-6;const T=torsoAt(Y)||[175,125];const rx=T[0]+18,rz=T[1]+18,ph=(1-t)*Math.PI/2;
+  return [yi.s*rx*Math.sin(ph),Y,-rz*Math.cos(ph)];}
 function pantsPos(role,q,bb,P){const I=legInfo(P,bb);const isF=role.startsWith('pantsF'),zs=isF?1:-1;const s=isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);
-  const top=1100,Y=top-(q[1]-bb[1]),cY=top-(I.cy-bb[1]);const rw=I.row(Math.min(bb[3]-1,Math.max(bb[1]+1,q[1])))||[bb[0],bb[2]];const W=Math.max(20,rw[1]-rw[0]);
+  const top=1100-(isF?0:yokeH()),Y=top-(q[1]-bb[1]),cY=top-(I.cy-bb[1]);const rw=I.row(Math.min(bb[3]-1,Math.max(bb[1]+1,q[1])))||[bb[0],bb[2]];const W=Math.max(20,rw[1]-rw[0]);
   const t=Math.max(0,Math.min(1,(I.cr==='R'?q[0]-rw[0]:rw[1]-q[0])/W));
   const R=Math.max(LEG.r0*0.8,W/Math.PI),th=t*Math.PI;const pL=[s*LEG.x0+s*R*Math.cos(th),Y,zs*R*Math.sin(th)];
   if(Y<=cY)return pL;const T=torsoAt(Math.max(Y,900))||[175,125];const rx=T[0]+18,rz=T[1]+18,ph=(1-t)*Math.PI/2;const pT=[s*rx*Math.sin(ph),Y,zs*rz*Math.cos(ph)];
@@ -3340,7 +3361,7 @@ function skirtPos(role,q,bb,P,pid){const isF=role==='skirtF',w=bb[2]-bb[0];const
   const Y=1100-(q[1]-bb[1]);const T=torsoAt(Math.max(Y,960))||[180,128];const rx=T[0]+40,rz=T[1]+40;let a;
   if(!half){const u=(q[0]-bb[0])/w;a=(u-0.5)*Math.PI;}else{const st=straightSide(P,bb);const t=st==='L'?(q[0]-bb[0])/w:(bb[2]-q[0])/w;const sg=same.indexOf(pid)===0?1:-1;a=sg*t*Math.PI/2;}
   if(!isF)a=Math.PI-a;return [rx*Math.sin(a),Y,rz*Math.cos(a)];}
-function bodyPos(role,q,bb,st,flip,tp,P,pid){if(role&&role.startsWith('skirt')&&P)return skirtPos(role,q,bb,P,pid);if(role&&role.startsWith('pants')&&P)return pantsPos(role,q,bb,P);if(role==='band')return bandPos(q,bb,pid);let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
+function bodyPos(role,q,bb,st,flip,tp,P,pid){if(role==='yoke'&&pid)return yokePos(q,bb,pid);if(role&&role.startsWith('skirt')&&P)return skirtPos(role,q,bb,P,pid);if(role&&role.startsWith('pants')&&P)return pantsPos(role,q,bb,P);if(role==='band')return bandPos(q,bb,pid);let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
     const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+95-(q[1]-bb[1]),R*Math.cos(ang)];}
   else r=place3D(role,q,bb,flip);
   // 어깨: 앞·뒤판 윗부분을 어깨 위로 접어 넘김 (처음부터 어깨선끼리 가깝게)

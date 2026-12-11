@@ -3059,6 +3059,10 @@ function outline(p){const b=B(p);const src=(V.seamLine!==false&&stitchOf(b))||b.
   let ch=true;while(ch&&P.length>4){ch=false;for(let i=0;i<P.length;i++){const a=P[(i-1+P.length)%P.length],c=P[(i+1)%P.length];if(Math.hypot(a[0]-c[0],a[1]-c[1])<1.2){P.splice(i,1);ch=true;break;}}}
   // 겹친 점 제거
   P=P.filter((q,i)=>{const n=P[(i+1)%P.length];return Math.hypot(q[0]-n[0],q[1]-n[1])>0.3;});
+  // 노치(작은 V·홈): 외곽에서 잠깐 들어갔다 바로 나오는 곳(길이 35mm 안, 입구 8mm 이하)은 지움 → 변이 노치에서 끊기지 않게
+  {let ch=true,guard=0;while(ch&&P.length>8&&guard++<200){ch=false;const n=P.length;
+    for(let i=0;i<n&&!ch;i++){let L=0;for(let k=1;k<=12;k++){const j=(i+k)%n,pj=P[(i+k-1)%n];L+=Math.hypot(P[j][0]-pj[0],P[j][1]-pj[1]);if(L>35)break;if(k<2)continue;
+      const d=Math.hypot(P[j][0]-P[i][0],P[j][1]-P[i][1]);if(d<8&&L>d*2.2+3){const rm=[];for(let m=1;m<k;m++)rm.push((i+m)%n);rm.sort((a,b)=>b-a).forEach(x=>P.splice(x,1));ch=true;break;}}}}}
   if(polyArea(P)<0)P.reverse();return P;}
 function simplify(P,tol){ // 닫힌 다각형 Douglas-Peucker
   const n=P.length;if(n<5)return P.slice();const keep=new Uint8Array(n);let i0=0,i1=0,dmax=-1;for(let i=1;i<n;i++){const d=Math.hypot(P[i][0]-P[0][0],P[i][1]-P[0][1]);if(d>dmax){dmax=d;i1=i;}}
@@ -3071,7 +3075,7 @@ function segmentsOf(p){const P=outline(p);const cutPts=[];
   // 직접 나눈 점은 외곽선에 점으로 끼워 넣음 (직선 변 가운데도 나눌 수 있게)
   for(const c of (((S.v3d&&S.v3d.cuts)||{})[p.id]||[])){let bi=-1,bd=1e18,bq=null;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((c[0]-a[0])*dx+(c[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const q=[a[0]+dx*t,a[1]+dy*t];const d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(d<bd){bd=d;bi=i;bq=q;}}
     if(bi<0)continue;const a=P[bi],b=P[(bi+1)%P.length];if(Math.hypot(bq[0]-a[0],bq[1]-a[1])<1){cutPts.push(a);continue;}if(Math.hypot(bq[0]-b[0],bq[1]-b[1])<1){cutPts.push(b);continue;}P.splice(bi+1,0,bq);cutPts.push(bq);}
-  const n=P.length;const corner=new Set();
+  const n=P.length;const corner=new Set();const _bb=bbox(P),tall=(_bb[3]-_bb[1])>(_bb[2]-_bb[0])*2;
   // 꺾인 곳 찾기: 외곽을 3mm 간격으로 다시 나눠 앞뒤 12mm 방향 차이로 판단 (노치·작은 꺾임은 무시, 직각 모서리는 확실히)
   {const Q=[],QI=[];let acc=0;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(acc<=1e-9||true){}
       if(L<1e-9)continue;QI.push(Q.length);while(acc<L){Q.push([a[0]+(b[0]-a[0])*acc/L,a[1]+(b[1]-a[1])*acc/L,i,acc/L]);acc+=3;}acc-=L;}
@@ -3083,12 +3087,14 @@ function segmentsOf(p){const P=outline(p);const cutPts=[];
       // 이 샘플에 가장 가까운 P 꼭짓점
       let bi=Q[k][2];if(Q[k][3]>0.5)bi=(bi+1)%n;corner.add(P[bi]);}}
   for(const q of cutPts)corner.add(q);
+  // 직접 이은 점(Alt+클릭으로 나눈 곳 없애기)
+  for(const j of (((S.v3d&&S.v3d.joins)||{})[p.id]||[])){for(const q of [...corner])if(Math.hypot(q[0]-j[0],q[1]-j[1])<4)corner.delete(q);}
   let idx=[];P.forEach((q,i)=>{if(corner.has(q))idx.push(i);});
   // 너무 가까운 나눔점은 하나로
   idx=idx.filter((v,k)=>{if(!k)return true;const q=P[v],r=P[idx[k-1]];return Math.hypot(q[0]-r[0],q[1]-r[1])>20;});
   if(idx.length<2){idx=[0,Math.floor(n/2)];}
   const segs=[];for(let k=0;k<idx.length;k++){const a=idx[k],b=idx[(k+1)%idx.length];const pts=[];let i=a;for(let guard=0;guard<=n;guard++){pts.push(P[i]);if(i===b&&guard>0)break;i=(i+1)%n;}
-    for(const part of splitTail(pts)){let L=0;for(let j=1;j<part.length;j++)L+=Math.hypot(part[j][0]-part[j-1][0],part[j][1]-part[j-1][1]);if(L<12)continue;segs.push({pid:p.id,k:segs.length,pts:part,L});}}
+    for(const part of (tall?[pts]:splitTail(pts))){let L=0;for(let j=1;j<part.length;j++)L+=Math.hypot(part[j][0]-part[j-1][0],part[j][1]-part[j-1][1]);if(L<12)continue;segs.push({pid:p.id,k:segs.length,pts:part,L});}}
   return {P,segs};}
 // 한 변이 '곡선 + 긴 직선'(진동둘레 + 옆선처럼 꺾임 없이 이어진 것)이면 직선이 시작되는 곳에서 둘로 나눔
 function splitTail(pts){const n=pts.length;if(n<6)return [pts];const len=(a,b)=>{let L=0;for(let j=a+1;j<=b;j++)L+=Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]);return L;};
@@ -3449,7 +3455,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
      <div id="v3dRoles" style="padding:6px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;border-bottom:1px solid #2b2b2b"></div>
      <div style="flex:1;min-height:0;position:relative"><canvas id="v3dSeam" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
-     <div style="padding:6px 10px;color:#8b8b8b;line-height:1.6"><b style="color:#ccc">잇기</b>: 변 클릭 → 이어질 변 클릭 (바로 연결, 양쪽에 같은 번호) · <b style="color:#ccc">소매산처럼 한쪽이 여러 변</b>: 이은 직후 Shift+클릭으로 변 추가 · <b style="color:#ccc">지우기</b>: 변 우클릭 · <b style="color:#ccc">변 나누기</b>: Alt+클릭한 곳에서 둘로 · <b style="color:#ccc">주머니</b>: 역할을 '주머니(올리기)'로 바꾸고 몸판 위로 끌어다 놓기 · 피스 역할은 위에서 고치세요. 빼기 = 3D에 안 넣음</div></div>
+     <div style="padding:6px 10px;color:#8b8b8b;line-height:1.6"><b style="color:#ccc">잇기</b>: 변 클릭 → 이어질 변 클릭 (바로 연결, 양쪽에 같은 번호) · <b style="color:#ccc">소매산처럼 한쪽이 여러 변</b>: 이은 직후 Shift+클릭으로 변 추가 · <b style="color:#ccc">지우기</b>: 변 우클릭 · <b style="color:#ccc">변 나누기·잇기</b>: 변 가운데 Alt+클릭 = 둘로, 나뉜 점(작은 점) Alt+클릭 = 하나로 · <b style="color:#ccc">주머니</b>: 역할을 '주머니(올리기)'로 바꾸고 몸판 위로 끌어다 놓기 · 피스 역할은 위에서 고치세요. 빼기 = 3D에 안 넣음</div></div>
     <div id="v3dView" style="flex:1;position:relative;min-width:0"><div style="position:absolute;left:10px;bottom:8px;color:#8b8b8b;pointer-events:none">드래그 = 돌리기 · Shift/오른쪽 드래그 = 위아래 · 휠 = 확대</div></div></div>`;
   document.body.appendChild(d);
   const cv=$$('v3dSeam');const fit=()=>{const r=cv.getBoundingClientRect();cv.width=Math.max(10,r.width*devicePixelRatio);cv.height=Math.max(10,r.height*devicePixelRatio);cv.style.width=r.width+'px';layout2D(cv);draw2D();resize3D();};V.fit=fit;addEventListener('resize',()=>{if(V.open)fit();});
@@ -3466,7 +3472,8 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   cv.addEventListener('mouseleave',()=>{V.hov=null;V.mouse=null;draw2D();});
   cv.addEventListener('contextmenu',e=>{e.preventDefault();const m=at(e),h=hitSeg(m[0],m[1]);if(!h)return;const si=V.seams.findIndex(s=>s.A.includes(h.id)||s.B.includes(h.id));if(si<0)return;pushHist();V.seams.splice(si,1);V.pick=null;V.last=null;save();draw2D();msg('봉제 하나를 지웠어요');});
   cv.addEventListener('click',e=>{if(V.justDragged)return;const m=at(e),h=hitSeg(m[0],m[1]);if(!h){V.pend=null;V.pick=null;draw2D();return;}const id=h.id;
-    if(e.altKey){splitAt(h.pid,h.q);return;}
+    if(e.altKey){const sg=segById(id);const ends=[sg.pts[0],sg.pts[sg.pts.length-1]];const near=ends.find(q=>{const t=P2(h.pid,q);return Math.hypot(t[0]-m[0],t[1]-m[1])<14*(devicePixelRatio||1);});
+      if(near)joinAt(h.pid,near);else splitAt(h.pid,h.q);return;}
     if(e.shiftKey){
       if(V.pend&&V.pend.length){const i=V.pend.indexOf(id);if(i>=0)V.pend.splice(i,1);else V.pend.push(id);draw2D();return;}
       if(V.last!=null&&V.seams[V.last]){const sm=V.seams[V.last];if(sm.A.includes(id))return;pushHist();const i=sm.B.indexOf(id);if(i>=0){if(sm.B.length>1)sm.B.splice(i,1);}else{V.seams=V.seams.filter((s,k)=>k===V.last||!s.A.concat(s.B).includes(id));V.last=V.seams.indexOf(sm);sm.B.push(id);}save();draw2D();}return;}
@@ -3475,7 +3482,9 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     // 연결: 두 변(또는 여러 변)을 하나의 봉제로
     pushHist();const A=V.pend.slice(),Bv=[id];dropSeams(A.concat(Bv));V.seams.push({A,B:Bv});V.last=V.seams.length-1;V.pick=V.last;V.pend=null;save();draw2D();
     msg(`봉제 ${V.seams.length} 연결 — 한쪽이 변 여러 개면 지금 Shift+클릭으로 추가`);});
-  function splitAt(pid,q){const cuts=(S.v3d.cuts=S.v3d.cuts||{});(cuts[pid]=cuts[pid]||[]).push([+q[0].toFixed(1),+q[1].toFixed(1)]);
+  function joinAt(pid,q){const J=(S.v3d.joins=S.v3d.joins||{});(J[pid]=J[pid]||[]).push([+q[0].toFixed(1),+q[1].toFixed(1)]);const C=(S.v3d.cuts||{})[pid];if(C)S.v3d.cuts[pid]=C.filter(c=>Math.hypot(c[0]-q[0],c[1]-q[1])>4);
+    V.segs.set(pid,segmentsOf(S.pieces.find(p=>p.id===pid)));pushHist();V.seams=V.seams.filter(s=>s.A.concat(s.B).every(id=>!id.startsWith(pid+':')));V.pend=null;V.last=null;V.pick=null;save();draw2D();msg('나뉜 곳을 이었어요 (이 피스의 봉제는 다시 이어 주세요)');}
+  function splitAt(pid,q){const cuts=(S.v3d.cuts=S.v3d.cuts||{});const JJ=(S.v3d.joins||{})[pid];if(JJ)S.v3d.joins[pid]=JJ.filter(c=>Math.hypot(c[0]-q[0],c[1]-q[1])>4);(cuts[pid]=cuts[pid]||[]).push([+q[0].toFixed(1),+q[1].toFixed(1)]);
     // 나눈 피스의 봉제는 위치로 다시 찾아 이어 줌 (나뉜 변의 봉제는 지움)
     const old=V.segs.get(pid).segs.map(sg=>({id:sid(sg),a:sg.pts[0],b:sg.pts[sg.pts.length-1]}));V.segs.set(pid,segmentsOf(S.pieces.find(p=>p.id===pid)));
     const nw=V.segs.get(pid).segs;const map={};for(const o of old){const f=nw.find(sg=>{const a=sg.pts[0],b=sg.pts[sg.pts.length-1];return Math.hypot(a[0]-o.a[0],a[1]-o.a[1])<1&&Math.hypot(b[0]-o.b[0],b[1]-o.b[1])<1;});map[o.id]=f?sid(f):null;}
@@ -3491,7 +3500,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
-function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
+function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
 function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
   box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}

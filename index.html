@@ -3043,7 +3043,7 @@ if(window.native&&native.checkUpdate)(async()=>{
 // ---------- 3D 미리보기: 봉제선 연결 + 도안 입힌 옷 ----------
 (function(){
 const V={open:false,seams:[],roles:{},segs:null,selA:[],selB:[],pick:null,sim:null,three:null,run:false,raf:0,tex:new Map()};
-window.V3D=V;V._dbgRestart=n=>{V.sim=buildSimBest();for(let i=0;i<n;i++)step(V.sim);syncMeshes();V.run=false;};
+window.V3D=V;V._dbgRestart=n=>{V.sim=buildSimBest();for(let i=0;i<n;i++)step(V.sim);syncMeshes();V.run=false;};V._P2=(pid,q)=>P2(pid,q);
 const $$=id=>document.getElementById(id);
 // ── 피스 외곽선 정리: 재단선(shape0)을 반시계 방향으로, 노치 가시·짧은 꺾임 제거
 function outline(p){const b=B(p);let P=(p.mir?b.shape0.map(q=>[b.w-q[0],q[1]]):b.shape0.map(q=>[q[0],q[1]]));
@@ -3059,34 +3059,59 @@ function simplify(P,tol){ // 닫힌 다각형 Douglas-Peucker
     for(let i=a+1;i<b;i++){const q=pt(i);const d=Math.abs((q[0]-A[0])*dy-(q[1]-A[1])*dx)/L;if(d>md){md=d;mi=i;}}if(md>tol){keep[mi%n]=1;st.push([a,mi],[mi,b]);}}
   return P.filter((_,i)=>keep[i]);}
 // 꺾이는 곳(코너)에서 외곽선을 나눔 → 봉제할 수 있는 변들
-function segmentsOf(p){const P=outline(p),n=P.length;const S2=simplify(P,1.5);const corner=new Set();
+function segmentsOf(p){const P=outline(p);const cutPts=[];
+  // 직접 나눈 점은 외곽선에 점으로 끼워 넣음 (직선 변 가운데도 나눌 수 있게)
+  for(const c of (((S.v3d&&S.v3d.cuts)||{})[p.id]||[])){let bi=-1,bd=1e18,bq=null;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((c[0]-a[0])*dx+(c[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const q=[a[0]+dx*t,a[1]+dy*t];const d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(d<bd){bd=d;bi=i;bq=q;}}
+    if(bi<0)continue;const a=P[bi],b=P[(bi+1)%P.length];if(Math.hypot(bq[0]-a[0],bq[1]-a[1])<1){cutPts.push(a);continue;}if(Math.hypot(bq[0]-b[0],bq[1]-b[1])<1){cutPts.push(b);continue;}P.splice(bi+1,0,bq);cutPts.push(bq);}
+  const n=P.length;const S2=simplify(P,1.5);const corner=new Set();
   for(let i=0;i<S2.length;i++){const a=S2[(i-1+S2.length)%S2.length],b=S2[i],c=S2[(i+1)%S2.length];const u=[b[0]-a[0],b[1]-a[1]],v=[c[0]-b[0],c[1]-b[1]];
     const ang=Math.abs(Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]))*180/Math.PI;const lu=Math.hypot(...u),lv=Math.hypot(...v);if(ang>28&&lu>8&&lv>8)corner.add(b);}
+  // 직접 나눈 점 (봉제 화면에서 더블클릭)
+  for(const q of cutPts)corner.add(q);
   let idx=[];P.forEach((q,i)=>{if(corner.has(q))idx.push(i);});
+  // 너무 가까운 나눔점은 하나로
+  idx=idx.filter((v,k)=>{if(!k)return true;const q=P[v],r=P[idx[k-1]];return Math.hypot(q[0]-r[0],q[1]-r[1])>20;});
   if(idx.length<2){idx=[0,Math.floor(n/2)];}
   const segs=[];for(let k=0;k<idx.length;k++){const a=idx[k],b=idx[(k+1)%idx.length];const pts=[];let i=a;for(let guard=0;guard<=n;guard++){pts.push(P[i]);if(i===b&&guard>0)break;i=(i+1)%n;}
-    let L=0;for(let j=1;j<pts.length;j++)L+=Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]);if(L<12)continue;segs.push({pid:p.id,k:segs.length,pts,L});}
+    for(const part of splitTail(pts)){let L=0;for(let j=1;j<part.length;j++)L+=Math.hypot(part[j][0]-part[j-1][0],part[j][1]-part[j-1][1]);if(L<12)continue;segs.push({pid:p.id,k:segs.length,pts:part,L});}}
   return {P,segs};}
+// 한 변이 '곡선 + 긴 직선'(진동둘레 + 옆선처럼 꺾임 없이 이어진 것)이면 직선이 시작되는 곳에서 둘로 나눔
+function splitTail(pts){const n=pts.length;if(n<6)return [pts];const len=(a,b)=>{let L=0;for(let j=a+1;j<=b;j++)L+=Math.hypot(pts[j][0]-pts[j-1][0],pts[j][1]-pts[j-1][1]);return L;};
+  const straight=(a,b)=>{const A=pts[a],B=pts[b],dx=B[0]-A[0],dy=B[1]-A[1],L=Math.hypot(dx,dy)||1;for(let i=a+1;i<b;i++){const q=pts[i];if(Math.abs((q[0]-A[0])*dy-(q[1]-A[1])*dx)/L>0.6)return false;}return true;};
+  const turn=(a,b)=>{let t=0;for(let i=a+1;i<b;i++){const u=[pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]],v=[pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1]];t+=Math.atan2(u[0]*v[1]-u[1]*v[0],u[0]*v[0]+u[1]*v[1]);}return Math.abs(t)*180/Math.PI;};
+  // 끝에서부터 곧은 구간
+  let e=n-2;while(e>0&&straight(e,n-1))e--;e++;let s=1;while(s<n-1&&straight(0,s))s++;s--;
+  if(e<n-1&&len(e,n-1)>=150&&len(0,e)>=80&&turn(0,e)>25)return [pts.slice(0,e+1),pts.slice(e)];
+  if(s>0&&len(0,s)>=150&&len(s,n-1)>=80&&turn(s,n-1)>25)return [pts.slice(0,s+1),pts.slice(s)];
+  return [pts];}
 function allSegs(){const out=new Map();for(const p of S.pieces.filter(p=>p.vis!==false))out.set(p.id,segmentsOf(p));return out;}
 const sid=s=>s.pid+':'+s.k;
 // ── 역할 추측: 뒤판/앞판/소매/제외
 function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);const info=ps.map(p=>{const P=outline(p),bb=bbox(P),w=bb[2]-bb[0],h=bb[3]-bb[1];
     const G=64,m1=normMask(P,G),m2=normMask(P.map(q=>[bb[2]-(q[0]-bb[0]),q[1]]),G);const sym=maskIoU(m1,m2);
-    const band=f=>{const y=bb[1]+h*f;let x0=1e9,x1=-1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];if((a[1]-y)*(b[1]-y)<=0&&a[1]!==b[1]){const x=a[0]+(y-a[1])/(b[1]-a[1])*(b[0]-a[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);}}return x1-x0;};
-    return {p,w,h,area:Math.abs(polyArea(P)),sym,top:band(0.2),bot:band(0.92)};});
-  const maxA=Math.max(...info.map(i=>i.area));
-  const back=info.filter(i=>i.sym>0.9&&i.area>maxA*0.75).sort((a,b)=>b.area-a.area)[0];
-  const artN=p=>p.art.filter(a=>a.vis!==false).length;const backPick=back?info.filter(i=>i.p.base===back.p.base).map(i=>i.p).sort((a,b)=>artN(b)-artN(a))[0]:null;
+    // 윗선 모양: 가운데가 솟으면 소매산(돔), 가운데가 파이면 목둘레(몸판). dip = 가운데가 어깨보다 얼마나 낮은지(+)
+    const tp=topProf(P,bb),yc=tp(bb[0]+w/2),ys=Math.min(tp(bb[0]+w*0.2),tp(bb[0]+w*0.8)),dome=(Math.max(tp(bb[0]+w*0.06),tp(bb[0]+w*0.94))-yc)/h,dip=(yc-ys)/h;
+    return {p,w,h,area:Math.abs(polyArea(P)),sym,dome,dip};});
+  const maxA=Math.max(...info.map(i=>i.area));const artN=p=>p.art.filter(a=>a.vis!==false).length;
+  const isSleeve=i=>i.sym>0.93&&i.dome>0.08&&i.area>maxA*0.12;
+  // 좌우대칭 큰 몸판(통판): 피스 종류(base)별로 하나씩 — 목둘레가 얕은 쪽이 뒤판, 깊은 쪽이 앞판
+  const full=[],seen=new Set();for(const i of info.filter(i=>!isSleeve(i)&&i.sym>0.9&&i.area>maxA*0.75).sort((a,b)=>b.area-a.area)){if(seen.has(i.p.base))continue;seen.add(i.p.base);full.push(i);}
+  const pickOf=base=>info.filter(i=>i.p.base===base).map(i=>i.p).sort((a,b)=>artN(b)-artN(a))[0];
+  let back=null,front=null;if(full.length>=2){const two=full.slice(0,2).sort((a,b)=>a.dip-b.dip);back=two[0];front=two[1];}else if(full.length===1)back=full[0];
+  const backPick=back?pickOf(back.p.base):null,frontPick=front?pickOf(front.p.base):null;
   for(const i of info){let r='none';
-    if(back&&i.p.base===back.p.base){r=i.p===backPick?'back':'none';}
-    else if(i.sym>0.86&&i.h>i.w*0.9&&i.top>i.bot*1.15&&i.area>maxA*0.25)r=i.p.mir?'sleeveL':'sleeveR';
-    else if(i.sym<0.86&&i.area>maxA*0.3)r=back?(i.p.mir?'frontL':'frontR'):(i.p.mir?'backL':'backR');
+    if(back&&i.p.base===back.p.base)r=i.p===backPick?'back':'none';
+    else if(front&&i.p.base===front.p.base)r=i.p===frontPick?'front':'none';
+    else if(isSleeve(i))r=i.p.mir?'sleeveL':'sleeveR';
+    else if(i.sym<0.86&&i.area>maxA*0.3)r=front?'none':back?(i.p.mir?'frontL':'frontR'):(i.p.mir?'backL':'backR');
     R[i.p.id]=r;}
+  // 소매가 두 장인데 둘 다 같은 쪽으로 잡히면(반전 없이 2장) 하나를 반대쪽으로
+  const sl=info.filter(i=>R[i.p.id].startsWith('sleeve'));if(sl.length===2&&R[sl[0].p.id]===R[sl[1].p.id]){R[sl[0].p.id]='sleeveR';R[sl[1].p.id]='sleeveL';}
   // 뒤판이 반쪽 두 장이고 앞판도 반쪽이면: 면적 큰 쌍을 뒤판으로
   if(!back){const halves=info.filter(i=>R[i.p.id].startsWith('back'));const bases=[...new Set(halves.map(i=>i.p.base))];
     if(bases.length>1){bases.sort((a,b)=>halves.find(i=>i.p.base===b).area-halves.find(i=>i.p.base===a).area);for(const i of halves)if(i.p.base!==bases[0])R[i.p.id]=i.p.mir?'frontL':'frontR';}}
   return R;}
-const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',frontL:'앞판(왼)',frontR:'앞판(오른)',front:'앞판',sleeveL:'소매(왼)',sleeveR:'소매(오른)',none:'빼기'};
+const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',none:'빼기'};
 // ── 자동 봉제 추천: 길이가 같은 변끼리 (1:1), 소매산 = 앞+뒤 진동둘레 (1:2)
 function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]==='none')continue;segs.push(...o.segs);}
   const used=new Set(),out=[];const roleOf=s=>V.roles[s.pid]||'none';const kind=r=>r.startsWith('sleeve')?'S':r.startsWith('front')?'F':r.startsWith('back')?'B':'N';
@@ -3097,34 +3122,59 @@ function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]=
   // 처음 배치했을 때 3D 위치 (같은 길이 변이 여러 개면 가까운 쪽끼리)
   const mid=new Map();for(const sg of segs){const o=V.segs.get(sg.pid),bb=bbox(o.P),st=straightSide(o.P,bb);const q=sg.pts[Math.floor(sg.pts.length/2)];mid.set(sid(sg),bodyPos(roleOf(sg),q,bb,st)||[0,0,0]);}
   const dist=(a,b)=>{const p=mid.get(sid(a)),q=mid.get(sid(b));return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);};
-  const cand=[];for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const a=segs[i],b=segs[j];if(!ok(a,b)||Math.min(a.L,b.L)<60)continue;const r=Math.abs(a.L-b.L)/Math.max(a.L,b.L);if(r<0.035)cand.push({a,b,r:r+dist(a,b)/3000});}
-  // 소매 양옆(밑선)끼리 1:1 = 같은 소매 안
-  for(const [pid,o] of V.segs){if(!(V.roles[pid]||'').startsWith('sleeve'))continue;const ss=o.segs.slice().sort((x,y)=>y.L-x.L);if(ss.length>=3){const a=ss[0],b=ss[1];if(Math.abs(a.L-b.L)/a.L<0.04)cand.push({a,b,r:-1});}}
-  cand.sort((x,y)=>x.r-y.r);
-  for(const c of cand){if(used.has(sid(c.a))||used.has(sid(c.b)))continue;used.add(sid(c.a));used.add(sid(c.b));out.push({A:[sid(c.a)],B:[sid(c.b)]});}
-  // 1:2 — 남은 소매산과 몸판 진동 두 개
-  const left=segs.filter(s=>!used.has(sid(s)));for(const s of left.filter(s=>kind(roleOf(s))==='S').sort((a,b)=>b.L-a.L)){if(used.has(sid(s)))continue;let best=null;
-    const body=left.filter(t=>!used.has(sid(t))&&'FB'.includes(kind(roleOf(t))));for(let i=0;i<body.length;i++)for(let j=i+1;j<body.length;j++){const a=body[i],b=body[j];if(a.pid===b.pid||kind(roleOf(a))===kind(roleOf(b)))continue;const ma=mid.get(sid(a)),mb=mid.get(sid(b));if(Math.abs(ma[0])<90||Math.abs(mb[0])<90||ma[0]*mb[0]<0)continue;/* 진동은 몸 옆쪽, 앞·뒤 같은 쪽 (목둘레 제외) */const r0=Math.abs(a.L+b.L-s.L)/s.L;const r=r0+dist(a,b)/3000;if(r0<0.06&&(!best||r<best.r))best={a,b,r};}
+  // 밑단은 꿰매지 않음: 몸판·소매에서 가장 아래 가로 변
+  const hem=new Set();for(const [pid,o] of V.segs){if(V.roles[pid]==='none')continue;const bb=bbox(o.P),h=bb[3]-bb[1];let best=null;
+    for(const sg of o.segs){const a=sg.pts[0],b=sg.pts[sg.pts.length-1];const my=sg.pts.reduce((t,q)=>t+q[1],0)/sg.pts.length;if(Math.abs(b[0]-a[0])>Math.abs(b[1]-a[1])*2&&my>bb[1]+h*0.85&&(!best||my>best.my))best={sg,my};}
+    if(best)hem.add(sid(best.sg));}
+  const free=s=>!used.has(sid(s))&&!hem.has(sid(s));
+  // ① 소매 밑선: 같은 소매 안에서 길이가 같고 좌우로 마주 보는 두 변
+  for(const [pid,o] of V.segs){if(!(V.roles[pid]||'').startsWith('sleeve'))continue;const bb=bbox(o.P),w=bb[2]-bb[0],h=bb[3]-bb[1];let best=null;
+    const mc=sg=>{const q=sg.pts[Math.floor(sg.pts.length/2)];return q;};
+    for(let i=0;i<o.segs.length;i++)for(let j=i+1;j<o.segs.length;j++){const a=o.segs[i],b=o.segs[j];if(!free(a)||!free(b)||Math.min(a.L,b.L)<50)continue;if(Math.abs(a.L-b.L)/Math.max(a.L,b.L)>0.04)continue;
+      const qa=mc(a),qb=mc(b);const sc=Math.abs(qa[1]-qb[1])/h-Math.abs(qa[0]-qb[0])/w;if(!best||sc<best.sc)best={a,b,sc};}
+    if(best&&best.sc<-0.4){used.add(sid(best.a));used.add(sid(best.b));out.push({A:[sid(best.a)],B:[sid(best.b)]});}}
+  // ② 소매산 ↔ 같은 쪽 앞·뒤 진동 (1:2) — 1:1보다 먼저 (진동끼리 길이가 같아 서로 붙어버리는 것 방지)
+  for(const s of segs.filter(s=>kind(roleOf(s))==='S'&&free(s)).sort((a,b)=>b.L-a.L)){if(!free(s))continue;let best=null;
+    const body=segs.filter(t=>free(t)&&'FB'.includes(kind(roleOf(t))));for(let i=0;i<body.length;i++)for(let j=i+1;j<body.length;j++){const a=body[i],b=body[j];if(a.pid===b.pid||kind(roleOf(a))===kind(roleOf(b)))continue;const ma=mid.get(sid(a)),mb=mid.get(sid(b));if(Math.abs(ma[0])<90||Math.abs(mb[0])<90||ma[0]*mb[0]<0)continue;/* 진동은 몸 옆쪽, 앞·뒤 같은 쪽 (목둘레 제외) */const r0=Math.abs(a.L+b.L-s.L)/s.L;const r=r0+dist(a,b)/3000;if(r0<0.12&&(!best||r<best.r))best={a,b,r};}
     if(best){used.add(sid(s));used.add(sid(best.a));used.add(sid(best.b));out.push({A:[sid(s)],B:[sid(best.a),sid(best.b)]});}}
+  // ③ 1:1 앞판↔뒤판 (어깨·옆선), 반쪽 뒤판끼리
+  const cand=[];for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const a=segs[i],b=segs[j];if(!free(a)||!free(b)||!ok(a,b)||Math.min(a.L,b.L)<60)continue;const r=Math.abs(a.L-b.L)/Math.max(a.L,b.L);if(r<0.035)cand.push({a,b,r:r+dist(a,b)/3000});}
+  cand.sort((x,y)=>x.r-y.r);
+  for(const c of cand){if(!free(c.a)||!free(c.b))continue;used.add(sid(c.a));used.add(sid(c.b));out.push({A:[sid(c.a)],B:[sid(c.b)]});}
   return out;}
 // ── 2D 봉제 편집 화면
 function segById(id){const [pid,k]=id.split(':');const o=V.segs.get(pid);return o&&o.segs[+k];}
 let L2={sc:1,ox:0,oy:0,pos:new Map()};
-function layout2D(cv){const ps=[...V.segs.keys()].map(id=>S.pieces.find(p=>p.id===id)).filter(Boolean);let x=0,y=0,rowH=0;const gap=40,maxW=2600;L2.pos=new Map();
-  for(const p of ps){const bb=bbox(V.segs.get(p.id).P),w=bb[2]-bb[0],h=bb[3]-bb[1];if(x>0&&x+w>maxW){x=0;y+=rowH+gap+60;rowH=0;}L2.pos.set(p.id,[x-bb[0],y-bb[1]+50,bb]);x+=w+gap;rowH=Math.max(rowH,h);}
-  const W=maxW,H=y+rowH+80;L2.sc=Math.min(cv.width/W,cv.height/H);L2.ox=(cv.width-W*L2.sc)/2;L2.oy=10;}
+function layout2D(cv){const ps=[...V.segs.keys()].map(id=>S.pieces.find(p=>p.id===id)).filter(Boolean);const gap=50;let best=null;
+  const totalW=ps.reduce((t,p)=>{const bb=bbox(V.segs.get(p.id).P);return t+bb[2]-bb[0]+gap;},0);
+  // 화면 비율에 맞춰 줄바꿈 폭을 골라 피스가 가장 크게 보이게
+  for(let k=1;k<=8;k++){const maxW=Math.max(...ps.map(p=>{const bb=bbox(V.segs.get(p.id).P);return bb[2]-bb[0];}),totalW/k);let x=0,y=0,rowH=0,W=0;const pos=new Map();
+    for(const p of ps){const bb=bbox(V.segs.get(p.id).P),w=bb[2]-bb[0],h=bb[3]-bb[1];if(x>0&&x+w>maxW+1){x=0;y+=rowH+gap+70;rowH=0;}pos.set(p.id,[x-bb[0],y-bb[1]+60,bb]);x+=w+gap;W=Math.max(W,x);rowH=Math.max(rowH,h);}
+    const H=y+rowH+90,sc=Math.min((cv.width-20)/W,(cv.height-20)/H);if(!best||sc>best.sc)best={sc,pos,W,H};}
+  L2.pos=best.pos;L2.sc=best.sc;L2.ox=(cv.width-best.W*L2.sc)/2;L2.oy=Math.max(10,(cv.height-best.H*L2.sc)/2);}
 const P2=(pid,q)=>{const o=L2.pos.get(pid);return [L2.ox+(q[0]+o[0])*L2.sc,L2.oy+(q[1]+o[1])*L2.sc];};
 const SEAMC=['#ff3b6b','#3bd1ff','#ffd23b','#7dff6b','#c77dff','#ff8f3b','#3bffb9','#ff6bf0','#6b8bff','#b9ff3b'];
-function draw2D(){const cv=$$('v3dSeam');if(!cv)return;const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.fillStyle='#161616';g.fillRect(0,0,cv.width,cv.height);
-  const seamOf=new Map();V.seams.forEach((s,i)=>{for(const id of s.A.concat(s.B))seamOf.set(id,i);});
+function draw2D(){const cv=$$('v3dSeam');if(!cv)return;const g=cv.getContext('2d');g.setTransform(1,0,0,1,0,0);g.fillStyle='#161616';g.fillRect(0,0,cv.width,cv.height);const dpr=devicePixelRatio||1;
+  const seamOf=new Map();V.seams.forEach((s,i)=>{for(const id of s.A.concat(s.B))seamOf.set(id,i);});const pend=new Set((V.pend||[]));
+  const midOf=id=>{const s=segById(id);let h=s.L/2;for(let i=1;i<s.pts.length;i++){const a=s.pts[i-1],c=s.pts[i],l=Math.hypot(c[0]-a[0],c[1]-a[1]);if(h<=l){const t=h/(l||1);return P2(s.pid,[a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t]);}h-=l;}return P2(s.pid,s.pts[s.pts.length-1]);};
   for(const [pid,o] of V.segs){const p=S.pieces.find(q=>q.id===pid);const role=V.roles[pid]||'none';
-    g.beginPath();o.P.forEach((q,i)=>{const t=P2(pid,q);i?g.lineTo(t[0],t[1]):g.moveTo(t[0],t[1]);});g.closePath();g.fillStyle=role==='none'?'#222':'#2c2c34';g.fill();
-    for(const s of o.segs){const id=sid(s);const si=seamOf.get(id);const a=V.selA.includes(id),b=V.selB.includes(id);g.lineWidth=a||b?4:si!=null?3:1.5;
-      g.strokeStyle=a?'#00e0ff':b?'#ffb000':si!=null?SEAMC[si%SEAMC.length]:'#777';g.beginPath();s.pts.forEach((q,i)=>{const t=P2(pid,q);i?g.lineTo(t[0],t[1]):g.moveTo(t[0],t[1]);});g.stroke();
-      if(si!=null){const m=s.pts[Math.floor(s.pts.length/2)],t=P2(pid,m);g.fillStyle=SEAMC[si%SEAMC.length];g.font='bold 11px sans-serif';g.fillText(String(si+1),t[0]+3,t[1]-3);}}
-    const pp=L2.pos.get(pid),t=P2(pid,[pp[2][0],pp[2][1]]);g.fillStyle='#aaa';g.font='11px sans-serif';g.fillText(B(p).name+(p.mir?'_반전':'')+' · '+ROLE_N[role],t[0],t[1]-6);}
-  $$('v3dSeamInfo').textContent=`봉제선 ${V.seams.length}개`+(V.selA.length||V.selB.length?` · 선택 A ${V.selA.length} / B ${V.selB.length} — "연결"을 누르세요`:'');}
-function hitSeg(x,y){let best=null;for(const [pid,o] of V.segs)for(const s of o.segs){for(let i=1;i<s.pts.length;i++){const a=P2(pid,s.pts[i-1]),b=P2(pid,s.pts[i]);const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y);if(d<8&&(!best||d<best.d))best={d,id:sid(s)};}}return best&&best.id;}
+    g.beginPath();o.P.forEach((q,i)=>{const t=P2(pid,q);i?g.lineTo(t[0],t[1]):g.moveTo(t[0],t[1]);});g.closePath();g.fillStyle=role==='none'?'#1d1d1d':'#2c2c34';g.fill();
+    for(const s of o.segs){const id=sid(s);const si=seamOf.get(id);const hv=V.hov===id,pd=pend.has(id),pk=si!=null&&si===V.pick;
+      g.lineWidth=(pd||hv||pk?6:si!=null?4:2)*dpr;g.strokeStyle=pd?'#ffffff':si!=null?SEAMC[si%SEAMC.length]:hv?'#fff':'#6a6a6a';
+      g.beginPath();s.pts.forEach((q,i)=>{const t=P2(pid,q);i?g.lineTo(t[0],t[1]):g.moveTo(t[0],t[1]);});g.stroke();
+      // 변 끝 점 (나뉜 곳)
+      g.fillStyle='#999';for(const q of [s.pts[0]]){const t=P2(pid,q);g.beginPath();g.arc(t[0],t[1],2.2*dpr,0,7);g.fill();}}
+    const pp=L2.pos.get(pid),t=P2(pid,[pp[2][0],pp[2][1]]);g.fillStyle=role==='none'?'#666':'#bbb';g.font=`${12*dpr}px sans-serif`;g.fillText(B(p).name+(p.mir?'_반전':'')+' · '+ROLE_N[role],t[0],t[1]-8*dpr);}
+  // 봉제 연결선 + 번호 (양쪽에 같은 번호)
+  V.seams.forEach((sm,i)=>{const c=SEAMC[i%SEAMC.length];const ma=sm.A.map(midOf),mb=sm.B.map(midOf);
+    g.save();g.setLineDash([6*dpr,5*dpr]);g.lineWidth=1.5*dpr;g.strokeStyle=c;g.globalAlpha=i===V.pick?1:0.75;
+    for(const a of ma)for(const b of mb){if(Math.hypot(a[0]-b[0],a[1]-b[1])<4)continue;const cx=(a[0]+b[0])/2,cy=Math.min(a[1],b[1])-40*dpr;g.beginPath();g.moveTo(a[0],a[1]);g.quadraticCurveTo(cx,cy,b[0],b[1]);g.stroke();}
+    g.restore();for(const m of ma.concat(mb)){g.fillStyle=c;g.beginPath();g.arc(m[0],m[1],9*dpr,0,7);g.fill();g.fillStyle='#111';g.font=`bold ${11*dpr}px sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(String(i+1),m[0],m[1]+0.5);g.textAlign='start';g.textBaseline='alphabetic';}});
+  // 고르는 중: 처음 고른 변에서 마우스까지 선
+  if(V.pend&&V.pend.length&&V.mouse){const a=midOf(V.pend[0]);g.save();g.setLineDash([4*dpr,4*dpr]);g.strokeStyle='#ffffff';g.lineWidth=2*dpr;g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(V.mouse[0],V.mouse[1]);g.stroke();g.restore();}
+  const info=V.pend&&V.pend.length?`이을 변을 클릭하세요 (Shift+클릭 = 이쪽에 변 추가 · Esc = 취소)`:V.pick!=null?`봉제 ${V.pick+1} 선택 — Delete로 지우기`:`변을 클릭 → 이어질 변을 클릭하면 바로 연결돼요`;
+  $$('v3dSeamInfo').textContent=`봉제선 ${V.seams.length}개 · `+info;}
+function hitSeg(x,y){let best=null;for(const [pid,o] of V.segs)for(const s of o.segs){for(let i=1;i<s.pts.length;i++){const a=P2(pid,s.pts[i-1]),b=P2(pid,s.pts[i]);const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((x-a[0])*dx+(y-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y);if(d<12*(devicePixelRatio||1)&&(!best||d<best.d))best={d,id:sid(s),pid,q:[s.pts[i-1][0]+(s.pts[i][0]-s.pts[i-1][0])*t,s.pts[i-1][1]+(s.pts[i][1]-s.pts[i-1][1])*t]};}}return best;}
 // ── 메쉬: 외곽 점 + 안쪽 격자 → 들로네 삼각분할 (안쪽 삼각형만)
 function delaunay(pts){const n=pts.length;let mnx=1e9,mny=1e9,mxx=-1e9,mxy=-1e9;for(const p of pts){mnx=Math.min(mnx,p[0]);mny=Math.min(mny,p[1]);mxx=Math.max(mxx,p[0]);mxy=Math.max(mxy,p[1]);}
   const d=Math.max(mxx-mnx,mxy-mny)*10,cx=(mnx+mxx)/2,cy=(mny+mxy)/2;const P=pts.concat([[cx-d,cy-d],[cx+d,cy-d],[cx,cy+d]]);let tris=[[n,n+1,n+2]];
@@ -3300,37 +3350,56 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   d.innerHTML=`<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #2b2b2b;background:#191919">
     <b style="margin-right:8px">3D 미리보기</b>
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
-    <button class="mini" id="v3dLink" title="A(클릭)·B(Shift+클릭)로 고른 변을 연결">연결</button>
-    <button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
+    <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
+    <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
     <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
      <div id="v3dRoles" style="padding:6px 10px;display:flex;flex-wrap:wrap;gap:6px 10px;border-bottom:1px solid #2b2b2b"></div>
      <div style="flex:1;min-height:0;position:relative"><canvas id="v3dSeam" style="position:absolute;inset:0;width:100%;height:100%"></canvas></div>
-     <div style="padding:6px 10px;color:#8b8b8b;line-height:1.5">변 클릭 = A쪽 · Shift+클릭 = B쪽 (여러 개 가능: 소매산 ↔ 앞·뒤 진동) → "연결". 연결된 변을 클릭하면 그 봉제가 선택돼요. 피스 역할(뒤판·앞판·소매)은 위에서 고치세요.</div></div>
+     <div style="padding:6px 10px;color:#8b8b8b;line-height:1.6"><b style="color:#ccc">잇기</b>: 변 클릭 → 이어질 변 클릭 (바로 연결, 양쪽에 같은 번호) · <b style="color:#ccc">소매산처럼 한쪽이 여러 변</b>: 이은 직후 Shift+클릭으로 변 추가 · <b style="color:#ccc">지우기</b>: 변 우클릭 · <b style="color:#ccc">변 나누기</b>: Alt+클릭한 곳에서 둘로 · 피스 역할은 위에서 고치세요. 빼기 = 3D에 안 넣음</div></div>
     <div id="v3dView" style="flex:1;position:relative;min-width:0"><div style="position:absolute;left:10px;bottom:8px;color:#8b8b8b;pointer-events:none">드래그 = 돌리기 · Shift/오른쪽 드래그 = 위아래 · 휠 = 확대</div></div></div>`;
   document.body.appendChild(d);
   const cv=$$('v3dSeam');const fit=()=>{const r=cv.getBoundingClientRect();cv.width=Math.max(10,r.width*devicePixelRatio);cv.height=Math.max(10,r.height*devicePixelRatio);cv.style.width=r.width+'px';layout2D(cv);draw2D();resize3D();};V.fit=fit;addEventListener('resize',()=>{if(V.open)fit();});
-  cv.addEventListener('click',e=>{const r=cv.getBoundingClientRect();const id=hitSeg((e.clientX-r.left)*devicePixelRatio,(e.clientY-r.top)*devicePixelRatio);if(!id)return;
-    const si=V.seams.findIndex(s=>s.A.includes(id)||s.B.includes(id));if(si>=0&&!e.shiftKey&&!V.selA.length&&!V.selB.length){V.pick=si;V.selA=V.seams[si].A.slice();V.selB=V.seams[si].B.slice();draw2D();return;}
-    V.pick=null;const L=e.shiftKey?V.selB:V.selA;const i=L.indexOf(id);if(i>=0)L.splice(i,1);else L.push(id);draw2D();});
-  $$('v3dLink').onclick=()=>{if(!V.selA.length||!V.selB.length){msg('A쪽 변(클릭)과 B쪽 변(Shift+클릭)을 고르세요');return;}if(V.pick!=null)V.seams.splice(V.pick,1);
-    V.seams=V.seams.filter(s=>!s.A.concat(s.B).some(id=>V.selA.includes(id)||V.selB.includes(id)));V.seams.push({A:V.selA.slice(),B:V.selB.slice()});V.selA=[];V.selB=[];V.pick=null;save();draw2D();};
-  $$('v3dDel').onclick=()=>{if(V.pick!=null){V.seams.splice(V.pick,1);V.pick=null;}V.selA=[];V.selB=[];save();draw2D();};
-  $$('v3dClr').onclick=()=>{V.seams=[];V.selA=[];V.selB=[];V.pick=null;save();draw2D();};
-  $$('v3dAuto').onclick=()=>{V.seams=autoSeams();V.selA=[];V.selB=[];save();draw2D();msg(`봉제선 ${V.seams.length}개를 추천했어요 — 틀린 곳은 클릭해서 고치세요`);};
+  const at=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*devicePixelRatio,(e.clientY-r.top)*devicePixelRatio];};
+  const dropSeams=ids=>{V.seams=V.seams.filter(s=>!s.A.concat(s.B).some(id=>ids.includes(id)));};
+  cv.addEventListener('mousemove',e=>{const m=at(e);V.mouse=m;const h=hitSeg(m[0],m[1]);const id=h&&h.id;if(id!==V.hov||V.pend){V.hov=id;cv.style.cursor=id?'pointer':'default';draw2D();}});
+  cv.addEventListener('mouseleave',()=>{V.hov=null;V.mouse=null;draw2D();});
+  cv.addEventListener('contextmenu',e=>{e.preventDefault();const m=at(e),h=hitSeg(m[0],m[1]);if(!h)return;const si=V.seams.findIndex(s=>s.A.includes(h.id)||s.B.includes(h.id));if(si<0)return;pushHist();V.seams.splice(si,1);V.pick=null;V.last=null;save();draw2D();msg('봉제 하나를 지웠어요');});
+  cv.addEventListener('click',e=>{const m=at(e),h=hitSeg(m[0],m[1]);if(!h){V.pend=null;V.pick=null;draw2D();return;}const id=h.id;
+    if(e.altKey){splitAt(h.pid,h.q);return;}
+    if(e.shiftKey){
+      if(V.pend&&V.pend.length){const i=V.pend.indexOf(id);if(i>=0)V.pend.splice(i,1);else V.pend.push(id);draw2D();return;}
+      if(V.last!=null&&V.seams[V.last]){const sm=V.seams[V.last];if(sm.A.includes(id))return;pushHist();const i=sm.B.indexOf(id);if(i>=0){if(sm.B.length>1)sm.B.splice(i,1);}else{V.seams=V.seams.filter((s,k)=>k===V.last||!s.A.concat(s.B).includes(id));V.last=V.seams.indexOf(sm);sm.B.push(id);}save();draw2D();}return;}
+    if(!V.pend||!V.pend.length){const si=V.seams.findIndex(s=>s.A.includes(id)||s.B.includes(id));V.pick=si>=0?si:null;V.pend=[id];draw2D();return;}
+    if(V.pend.includes(id)){V.pend=null;V.pick=null;draw2D();return;}
+    // 연결: 두 변(또는 여러 변)을 하나의 봉제로
+    pushHist();const A=V.pend.slice(),Bv=[id];dropSeams(A.concat(Bv));V.seams.push({A,B:Bv});V.last=V.seams.length-1;V.pick=V.last;V.pend=null;save();draw2D();
+    msg(`봉제 ${V.seams.length} 연결 — 한쪽이 변 여러 개면 지금 Shift+클릭으로 추가`);});
+  function splitAt(pid,q){const cuts=(S.v3d.cuts=S.v3d.cuts||{});(cuts[pid]=cuts[pid]||[]).push([+q[0].toFixed(1),+q[1].toFixed(1)]);
+    // 나눈 피스의 봉제는 위치로 다시 찾아 이어 줌 (나뉜 변의 봉제는 지움)
+    const old=V.segs.get(pid).segs.map(sg=>({id:sid(sg),a:sg.pts[0],b:sg.pts[sg.pts.length-1]}));V.segs.set(pid,segmentsOf(S.pieces.find(p=>p.id===pid)));
+    const nw=V.segs.get(pid).segs;const map={};for(const o of old){const f=nw.find(sg=>{const a=sg.pts[0],b=sg.pts[sg.pts.length-1];return Math.hypot(a[0]-o.a[0],a[1]-o.a[1])<1&&Math.hypot(b[0]-o.b[0],b[1]-o.b[1])<1;});map[o.id]=f?sid(f):null;}
+    pushHist();V.seams=V.seams.filter(s=>s.A.concat(s.B).every(id=>!id.startsWith(pid+':')||map[id])).map(s=>({A:s.A.map(id=>id.startsWith(pid+':')?map[id]:id),B:s.B.map(id=>id.startsWith(pid+':')?map[id]:id)}));
+    V.pend=null;V.last=null;V.pick=null;save();draw2D();msg('변을 둘로 나눴어요');}
+  $$('v3dUndo').onclick=()=>{if(!V.hist||!V.hist.length)return;V.seams=JSON.parse(V.hist.pop());V.pick=null;V.last=null;V.pend=null;save();draw2D();};
+  $$('v3dRole').onclick=()=>{const g=guessRoles();for(const pid of V.segs.keys())V.roles[pid]=g[pid]||'none';renderRoles();save();draw2D();msg('피스 역할을 다시 정했어요 — 봉제도 다시 하려면 "봉제 자동 추천"');};
+  $$('v3dDel').onclick=()=>{if(V.pick!=null){pushHist();V.seams.splice(V.pick,1);V.pick=null;V.last=null;}V.pend=null;save();draw2D();};
+  $$('v3dClr').onclick=()=>{pushHist();V.seams=[];V.pend=null;V.pick=null;V.last=null;save();draw2D();};
+  $$('v3dAuto').onclick=()=>{pushHist();V.seams=autoSeams();V.pend=null;V.pick=null;V.last=null;save();draw2D();msg(`봉제선 ${V.seams.length}개를 추천했어요 — 틀린 곳은 클릭해서 고치세요`);};
   $$('v3dSew').onclick=()=>{if(!V.seams.length)V.seams=autoSeams();draw2D();start3D().catch(e=>msg(e.message));};
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
-  addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.selA=[];V.selB=[];V.pick=null;draw2D();}if(e.key==='Enter')$$('v3dLink').click();if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();}}},true);}
-function save(){S.v3d={seams:V.seams,roles:V.roles};}
-function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).filter(k=>k!=='front').map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
+  addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
+function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{}};}
+function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
   box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
-V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();V.segs=allSegs();const sv=S.v3d||{};
+function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}
+V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();if(!S.v3d||S.v3d.v!==2)S.v3d={v:2,cuts:{}};V.segs=allSegs();const sv=S.v3d||{};
   const g=guessRoles();V.roles={};for(const pid of V.segs.keys())V.roles[pid]=(sv.roles&&sv.roles[pid])||g[pid]||'none';
-  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();
+  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();
   requestAnimationFrame(()=>{V.fit();if(!V.seams.length){V.seams=autoSeams();save();draw2D();}loop();});};
 // 메뉴
 const dd=[...document.querySelectorAll('#menubar .mi')].find(m=>m.querySelector('.mt')&&m.querySelector('.mt').textContent==='보기');

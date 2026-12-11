@@ -3286,7 +3286,7 @@ function meshPiece(P,h){const pts=[];const bIdx=[];// 외곽: 간격 h로 다시
 // 외곽 다각형의 꼭짓점 인덱스 → 외곽 길이 위치
 function sAt(M,P,q){let best=0,bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-q[0],a[1]+t*dy-q[1]);if(d<bd){bd=d;best=M.cum[i]+t*(M.cum[i+1]-M.cum[i]);}}return best;}
 // ── 마네킹 (mm, y 위)
-const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:50,armLen:580,armAng:40};
+const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:50,armLen:660,armAng:40};
 // 사람 형태 몸(계산용): 높이별 몸통 단면(타원) + 경사진 어깨 캡슐 + 목 + 팔 캡슐
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
@@ -3457,7 +3457,7 @@ function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=(sim.t<120?0:-0.16
   const seamK=Math.min(1,0.2+sim.t/200);
   for(let it=0;it<10;it++){
     for(let e=0;e<E.length;e+=4){const a=E[e]*3,b=E[e+1]*3,r=E[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;const f=(d-r)/d*0.5*E[e+3]*(d>r?1:0.5);X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
-    if(it%2===0)for(let e=0;e<Bd.length;e+=3){const a=Bd[e]*3,b=Bd[e+1]*3,r=Bd[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;if(d>r)continue;const f=(d-r)/d*0.5*0.15;X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
+    if(it%2===0)for(let e=0;e<Bd.length;e+=3){const a=Bd[e]*3,b=Bd[e+1]*3,r=Bd[e+2];const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||1e-6;if(d>r)continue;const f=(d-r)/d*0.5*0.35;/* 굽힘 저항 ↑ — 소매가 아코디언처럼 접히지 않게 */X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
     for(let s=0;s<SP.length;s+=2){const a=SP[s]*3,b=SP[s+1]*3;const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<1e-6)continue;
       const mv=Math.min(d*seamK*0.5,sim.t<300?2.5:20)/d;X[a]+=dx*mv;X[a+1]+=dy*mv;X[a+2]+=dz*mv;X[b]-=dx*mv;X[b+1]-=dy*mv;X[b+2]-=dz*mv;}
     const p=[0,0,0];const LY=sim.layer;for(let i=0;i<N;i++){const j=i*3;p[0]=X[j];p[1]=X[j+1];p[2]=X[j+2];const hit=collide(p,LY?LY[i]:0);X[j]=p[0];X[j+1]=p[1];X[j+2]=p[2];
@@ -3476,7 +3476,7 @@ function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=(sim.t<120?0:-0.16
   // 속도 제한(폭주 방지)
   let vs=0;for(let i=0;i<N*3;i+=3){const vx=X[i]-Xo[i],vy=X[i+1]-Xo[i+1],vz=X[i+2]-Xo[i+2];const v=Math.sqrt(vx*vx+vy*vy+vz*vz);vs+=v;if(v>8){const k=8/v;Xo[i]=X[i]-vx*k;Xo[i+1]=X[i+1]-vy*k;Xo[i+2]=X[i+2]-vz*k;}}
   // 다 자리 잡으면 멈춤 (오래 돌리면 조금씩 구겨지고 틀어지는 것 방지)
-  sim.calm=(sim.t>350&&vs/N<0.06)?(sim.calm||0)+1:0;if(sim.calm>40)sim.settled=true;}
+  sim.calm=(sim.t>300&&vs/N<0.12)?(sim.calm||0)+1:0;if(sim.calm>30)sim.settled=true;}
 // ── three.js
 function loadThree(){if(window.THREE)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/three.min.js';s.onload=ok;s.onerror=()=>no(new Error('3D 라이브러리를 불러오지 못했어요'));document.head.appendChild(s);});}
 async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(100,25.4*2048/Math.max(W,H)));
@@ -3526,7 +3526,7 @@ function syncPatches(){const T=V.three;if(!T||!T.patch||!V.sim)return;const X=V.
     m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();}}
 function resize3D(){const T=V.three;if(!T||!T.r)return;const box=$$('v3dView');const w=box.clientWidth,h=box.clientHeight;T.r.setSize(w,h);T.cam.aspect=w/Math.max(1,h);T.cam.updateProjectionMatrix();}
 function render3D(){const T=V.three;const o=T.orb;T.cam.position.set(o.tgt[0]+o.r*Math.sin(o.th)*Math.cos(o.ph),o.tgt[1]+o.r*Math.sin(o.ph),o.tgt[2]+o.r*Math.cos(o.th)*Math.cos(o.ph));T.cam.lookAt(o.tgt[0],o.tgt[1],o.tgt[2]);T.r.render(T.scene,T.cam);}
-function loop(){cancelAnimationFrame(V.raf);const f=()=>{if(!V.open)return;if(V.run&&V.sim){for(let k=0;k<2;k++)step(V.sim);syncMeshes();if(V.sim.t>1200||V.sim.settled)V.run=false;}if(V.three&&V.three.r)render3D();V.raf=requestAnimationFrame(f);};V.raf=requestAnimationFrame(f);}
+function loop(){cancelAnimationFrame(V.raf);const f=()=>{if(!V.open)return;if(V.run&&V.sim){for(let k=0;k<2;k++)step(V.sim);syncMeshes();if(V.sim.t>800||V.sim.settled)V.run=false;}if(V.three&&V.three.r)render3D();V.raf=requestAnimationFrame(f);};V.raf=requestAnimationFrame(f);}
 // ── 화면
 function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3d';d.style.cssText='position:fixed;inset:0;z-index:200;background:#121212;display:none;flex-direction:column;color:#e9e9e9;font-size:12.5px';
   d.innerHTML=`<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #2b2b2b;background:#191919">

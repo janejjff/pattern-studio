@@ -3178,7 +3178,7 @@ function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]=
   const used=new Set(),out=[];const roleOf=s=>V.roles[s.pid]||'none';const kind=r=>r.startsWith('sleeve')?'S':(r.startsWith('front')||r.startsWith('pantsF'))?'F':(r.startsWith('back')||r.startsWith('pantsB'))?'B':r==='band'?'W':r==='skirtF'?'KF':r==='skirtB'?'KB':'N';
   const baseOf=s=>{const p=S.pieces.find(q=>q.id===s.pid);return p?p.base:-1;};
   // 1:1은 앞판↔뒤판(어깨·옆선), 반쪽 뒤판끼리(뒤중심)만. 같은 피스의 좌우 짝끼리는 길이가 다 같아서 제외
-  const ok=(a,b)=>{if(a.pid===b.pid)return false;const ka=kind(roleOf(a)),kb=kind(roleOf(b));if(ka[0]==='K'||kb[0]==='K')return ka[0]==='K'&&kb[0]==='K'&&(ka!==kb||baseOf(a)===baseOf(b));if((ka==='F'&&kb==='B')||(ka==='B'&&kb==='F'))return true;
+  const ok=(a,b)=>{if(a.pid===b.pid)return false;const ka=kind(roleOf(a)),kb=kind(roleOf(b));if(roleOf(a).startsWith('pants')&&roleOf(b).startsWith('pants')&&ka!==kb&&legSign(a.pid)!==legSign(b.pid))return false;/* 앞·뒤는 같은 다리끼리만 */if(ka[0]==='K'||kb[0]==='K')return ka[0]==='K'&&kb[0]==='K'&&(ka!==kb||baseOf(a)===baseOf(b));if((ka==='F'&&kb==='B')||(ka==='B'&&kb==='F'))return true;
     if(ka==='B'&&kb==='B'&&baseOf(a)===baseOf(b)&&/[LR]$/.test(roleOf(a))&&!roleOf(a).startsWith('pants'))return true;if(roleOf(a).startsWith('pants')&&ka===kb&&baseOf(a)===baseOf(b)){/* 바지 밑위(앞·뒤 가운데)만: 피스 위쪽 */const hi=sg=>{const o=V.segs.get(sg.pid),bb=bbox(o.P);const my=sg.pts.reduce((t,q)=>t+q[1],0)/sg.pts.length;return my<bb[1]+(bb[3]-bb[1])*0.38;};return hi(a)&&hi(b);}return false;};
   // 처음 배치했을 때 3D 위치 (같은 길이 변이 여러 개면 가까운 쪽끼리)
   const mid=new Map();for(const sg of segs){const o=V.segs.get(sg.pid),bb=bbox(o.P),st=straightSide(o.P,bb);const q=sg.pts[Math.floor(sg.pts.length/2)];mid.set(sid(sg),bodyPos(roleOf(sg),q,bb,st,false,null,o.P,sg.pid)||[0,0,0]);}
@@ -3318,6 +3318,8 @@ function legInfo(P,bb){const k=P;if(LEGI.has(k))return LEGI.get(k);const row=y=>
   // 옆선 = 위에서 아래까지 한 번에 이어지는 긴 변 → 그 반대쪽이 밑위(안쪽)
   const o=[...V.segs.values()].find(o=>o.P===P);if(o){const h=bb[3]-bb[1];const long=o.segs.filter(sg=>{const ys=sg.pts.map(q=>q[1]);return Math.max(...ys)-Math.min(...ys)>h*0.8;});
     if(long.length===1){const mx=long[0].pts.reduce((t,q)=>t+q[0],0)/long[0].pts.length;cr=mx<(bb[0]+bb[2])/2?'R':'L';}}const info={row,cr,cy:cr==='R'?pr[1]:pl[1]};LEGI.set(k,info);return info;}
+// 바지 다리판이 몸의 어느 쪽 다리인지 (+1 / -1)
+function legSign(pid){const o=V.segs.get(pid),role=V.roles[pid]||'';if(!o||!role.startsWith('pants'))return 0;const bb=bbox(o.P),I=legInfo(o.P,bb);const isF=role.startsWith('pantsF');return isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);}
 function pantsPos(role,q,bb,P){const I=legInfo(P,bb);const isF=role.startsWith('pantsF'),zs=isF?1:-1;const s=isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);
   const top=1100,Y=top-(q[1]-bb[1]),cY=top-(I.cy-bb[1]);const rw=I.row(Math.min(bb[3]-1,Math.max(bb[1]+1,q[1])))||[bb[0],bb[2]];const W=Math.max(20,rw[1]-rw[0]);
   const t=Math.max(0,Math.min(1,(I.cr==='R'?q[0]-rw[0]:rw[1]-q[0])/W));

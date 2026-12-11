@@ -2145,7 +2145,10 @@ function matchPieceFile(M,mb,p,hint,noRefine,sFix){let best=null;for(const T of 
   return best;}
 async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
   const P=S.pieces.filter(p=>p.vis!==false);const G=140;const cands=[];
-  for(const e of entries){const Ms=[];if(e.preArt){e.art=e.preArt;const M=maskFrom(e.art,G,'art');M.src=e.art;M.mode='art';const bb=maskBB(M);if(bb)Ms.push([M,bb]);}else{const lineC=psdCanvasOf(e.psd,L=>isLineL(L)&&!isBgL(L));if(lineC){const M=maskFrom(lineC,G,'line');M.src=lineC;M.mode='line';const bb=maskBB(M);if(bb&&bb[4]>M.gw*M.gh*0.15)Ms.push([M,bb]);}
+  for(const e of entries){const Ms=[];if(e.preArt){e.art=e.preArt;const M=maskFrom(e.art,G,'art');M.src=e.art;M.mode='art';const bb=maskBB(M);if(bb)Ms.push([M,bb]);
+      // 한 장에 모아 둔 도안은 피스가 돌아가 있을 수 있어 90·180·270도도 비교
+      for(const rot of [90,180,270]){const a=e.preArt,rc=document.createElement('canvas');rc.width=rot===180?a.width:a.height;rc.height=rot===180?a.height:a.width;const rg=rc.getContext('2d');rg.translate(rc.width/2,rc.height/2);rg.rotate(rot*Math.PI/180);rg.drawImage(a,-a.width/2,-a.height/2);
+        const Mr=maskFrom(rc,G,'art');Mr.src=rc;Mr.mode='art';Mr.rot=rot;const bbr=maskBB(Mr);if(bbr)Ms.push([Mr,bbr]);}}else{const lineC=psdCanvasOf(e.psd,L=>isLineL(L)&&!isBgL(L));if(lineC){const M=maskFrom(lineC,G,'line');M.src=lineC;M.mode='line';const bb=maskBB(M);if(bb&&bb[4]>M.gw*M.gh*0.15)Ms.push([M,bb]);}
     const artF=L=>!isLineL(L)&&!isBgL(L);artF.flat=true;e.art=psdCanvasOf(e.psd,artF);
     // use Photoshop's own merged image for colour (includes adjustment layers / effects), cut by the art layers' alpha
     if(e.art&&e.psd.comp&&e.psd.layers.some(L=>!L.isGroup&&L.w>0)){try{const ps=e.psd,P=ps.comp;const c2=document.createElement('canvas');c2.width=e.art.width;c2.height=e.art.height;const g2=c2.getContext('2d');const id=g2.createImageData(c2.width,c2.height),D=id.data;
@@ -2154,15 +2157,15 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
           if(ps.mode===4)ps.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}
         g2.putImageData(id,0,0);g2.globalCompositeOperation='destination-in';g2.drawImage(e.art,0,0);e.artLayers=e.art;e.art=c2;}catch(err){}}
     if(e.art){const M=maskFrom(e.art,G,'art');M.src=e.art;M.mode='art';const bb=maskBB(M);if(bb)Ms.push([M,bb]);}}
-    const dpi=(e.psd.dpi>20&&!opt.grade)?e.psd.dpi:0;const sF=M=>dpi?M.sc*(e.psd.ds||1)*dpi/25.4:0;const coarse=[];for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.f.name,true,sF(M));if(r)coarse.push({p,M,mb,sc:r.sc});}}
-    let sFx=sF;if(dpi&&!coarse.length){sFx=()=>0;for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.f.name,true,0);if(r)coarse.push({p,M,mb,sc:r.sc});}}e.noDpi=true;}
+    const dpi=(e.psd.dpi>20&&!opt.grade)?e.psd.dpi:0;const sF=M=>dpi?M.sc*(e.psd.ds||1)*dpi/25.4:0;const coarse=[];for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.preArt?null:e.f.name,true,sF(M));if(r)coarse.push({p,M,mb,sc:r.sc});}}
+    let sFx=sF;if(dpi&&!coarse.length){sFx=()=>0;for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.preArt?null:e.f.name,true,0);if(r)coarse.push({p,M,mb,sc:r.sc});}}e.noDpi=true;}
     coarse.sort((x,y)=>y.sc-x.sc);const top=[];for(const c of coarse){if(top.length>=4)break;if(!top.some(t=>t.p===c.p&&t.M===c.M))top.push(c);}
-    for(const c of top){const r=matchPieceFile(c.M,c.mb,c.p,e.f.name,false,sFx(c.M));if(r)cands.push({e,p:c.p,...r,M:c.M});}
+    for(const c of top){const r=matchPieceFile(c.M,c.mb,c.p,e.preArt?null:e.f.name,false,sFx(c.M));if(r)cands.push({e,p:c.p,...r,M:c.M});}
     msg(`PSD 모양 비교 중… ${entries.indexOf(e)+1}/${entries.length}`);await new Promise(r=>setTimeout(r,0));}
   cands.sort((a,b)=>b.sc-a.sc);const usedF=new Set(),usedP=new Set(),res=[];
   for(const c of cands){if(usedF.has(c.e)||usedP.has(c.p.id)||c.iou<0.45)continue;usedF.add(c.e);usedP.add(c.p.id);res.push(c);}
   {const miss=entries.filter(e=>!res.some(r=>r.e===e)&&e.art);const sp=cur();if(miss.length===1&&sp&&!usedP.has(sp.id)){const e=miss[0];const M=maskFrom(e.art,G,'art');const mb=maskBB(M);if(mb){const f=faceArt(sp),tb=bbox(f);const s=Math.min((mb[2]-mb[0])/(tb[2]-tb[0]),(mb[3]-mb[1])/(tb[3]-tb[1]));res.push({e,p:sp,M,iou:0,s,tx:(mb[0]+mb[2])/2-s*(tb[0]+tb[2])/2,ty:(mb[1]+mb[3])/2-s*(tb[1]+tb[3])/2,forced:true});}}}
-  for(const c of res){const {e,p}=c;if(!e.art)continue;let M=c.M;const face=faceArt(p),fb=bbox(face);
+  for(const c of res){const {e,p}=c;if(!e.art)continue;let M=c.M;if(M.rot&&M.src)e.art=M.src;const face=faceArt(p),fb=bbox(face);
     // precise refinement at high resolution (anisotropic scale + sub-pixel shift), dpi-locked scale when it agrees
     if(!c.forced&&M.src){msg('모양 정밀 맞춤 중… '+e.f.name);await new Promise(r=>setTimeout(r,0));const G2=1000;const M2=maskFrom(M.src,G2,M.mode);M2.sc=M2.sc;const f=M2.sc/M.sc;const poly=c.T.poly;
       let sx=c.s*f,sy=c.s*f,tx=c.tx*f,ty=c.ty*f;const dpi=(e.noDpi||opt.grade)?0:e.psd.dpi;
@@ -2173,7 +2176,7 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
       c.iou=best;c.sx=sx;c.sy=sy;c.tx=tx;c.ty=ty;M=M2;c._Msc=M2.sc;}
     else{c.sx=c.sy=c.s;}
     if(opt.grade&&!c.forced&&M.src){if(await gradeWarpItem(c,M,p,face,fb))continue;}
-    if(!opt.grade&&S.psdLayers!==false&&await placePSDLayers(c,e,p,M,face,fb))continue;
+    if(!opt.grade&&!e.preArt&&S.psdLayers!==false&&await placePSDLayers(c,e,p,M,face,fb))continue;
     // grid px = M.sc * art px ; grid = s*local + t  => local = (M.sc*px - t)/s
     const k=M.sc/Math.sqrt(c.sx*c.sy);const d=Math.min(12,Math.max(3,1/k));const cw=Math.ceil((fb[2]-fb[0])*d),ch=Math.ceil((fb[3]-fb[1])*d);if(cw*ch>40e6)continue;
     const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d',{willReadFrequently:true});
@@ -2866,13 +2869,25 @@ function splitPSDPieces(e){let art;try{art=psdArtFull(e.psd);}catch(err){return 
   const W=art.width,H=art.height,s=Math.min(1,900/Math.max(W,H)),gw=Math.max(1,Math.round(W*s)),gh=Math.max(1,Math.round(H*s));
   const c=document.createElement('canvas');c.width=gw;c.height=gh;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(art,0,0,gw,gh);const d=g.getImageData(0,0,gw,gh).data;
   const m=new Uint8Array(gw*gh);for(let i=0;i<gw*gh;i++)m[i]=d[i*4+3]>24?1:0;
-  // close tiny gaps (2px) so one piece's bits stay together
-  const m2=new Uint8Array(m);for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){if(m[y*gw+x])continue;let n=0;for(let k=-2;k<=2&&!n;k++)for(let j=-2;j<=2;j++){const X=x+j,Y=y+k;if(X>=0&&Y>=0&&X<gw&&Y<gh&&m[Y*gw+X]){n=1;break;}}m2[y*gw+x]=n;}
-  const lab=new Int32Array(gw*gh).fill(-1),comps=[];const st=[];
-  for(let i=0;i<gw*gh;i++){if(!m2[i]||lab[i]>=0)continue;const id=comps.length;let x0=1e9,y0=1e9,x1=-1,y1=-1,n=0;st.push(i);lab[i]=id;
-    while(st.length){const j=st.pop();const x=j%gw,y=(j/gw)|0;if(m[j])n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(const q of [j-1,j+1,j-gw,j+gw]){if(q<0||q>=gw*gh)continue;if((q===j-1&&x===0)||(q===j+1&&x===gw-1))continue;if(m2[q]&&lab[q]<0){lab[q]=id;st.push(q);}}}
-    comps.push({id,x0,y0,x1,y1,n});}
-  const tot=comps.reduce((s,c)=>s+c.n,0);const big=comps.filter(c=>c.n>tot*0.015);if(big.length<2)return null;
+  // 피스 덩어리 찾기: ① 2px 틈 메워서 → ② 그대로 → ③ 붙어 있으면 조금씩 깎아서(침식) 나눈 뒤 원래 모양으로 다시 키움
+  const label=mm=>{const lab=new Int32Array(gw*gh).fill(-1),comps=[];const st=[];for(let i=0;i<gw*gh;i++){if(!mm[i]||lab[i]>=0)continue;const id=comps.length;let x0=1e9,y0=1e9,x1=-1,y1=-1,n=0;st.push(i);lab[i]=id;
+      while(st.length){const j=st.pop();const x=j%gw,y=(j/gw)|0;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;for(const q of [j-1,j+1,j-gw,j+gw]){if(q<0||q>=gw*gh)continue;if((q===j-1&&x===0)||(q===j+1&&x===gw-1))continue;if(mm[q]&&lab[q]<0){lab[q]=id;st.push(q);}}}
+      comps.push({id,x0,y0,x1,y1,n});}return {lab,comps};};
+  const grow=(mm,r)=>{const o=new Uint8Array(mm);for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){if(mm[y*gw+x])continue;let v=0;for(let k=-r;k<=r&&!v;k++)for(let jx=-r;jx<=r;jx++){const X=x+jx,Y=y+k;if(X>=0&&Y>=0&&X<gw&&Y<gh&&mm[Y*gw+X]){v=1;break;}}o[y*gw+x]=v;}return o;};
+  const erode=(mm,r)=>{const o=new Uint8Array(gw*gh);for(let y=0;y<gh;y++)for(let x=0;x<gw;x++){if(!mm[y*gw+x])continue;let v=1;for(let k=-r;k<=r&&v;k++)for(let jx=-r;jx<=r;jx++){const X=x+jx,Y=y+k;if(X<0||Y<0||X>=gw||Y>=gh||!mm[Y*gw+X]){v=0;break;}}o[y*gw+x]=v;}return o;};
+  const totM=m.reduce((t,v)=>t+v,0);let lab=null,comps=null;
+  // 피스 수(보이는 피스)를 넘지 않으면서 덩어리가 가장 많이 나오는 방법을 고름
+  const NP=S.pieces.filter(p=>p.vis!==false).length;let pick=null;
+  for(const er of [-2,0,1,2,3,5,8]){const mm=er<0?grow(m,-er):er===0?m:erode(m,er);const R=label(mm);const nb=R.comps.filter(c=>c.n>totM*0.004).length;if(nb<2||nb>NP)continue;if(!pick||nb>pick.nb)pick={er,R,nb};}
+  if(pick){const er=pick.er,R=pick.R;const bigC=R.comps.filter(c=>c.n>totM*0.004);
+    lab=R.lab;comps=R.comps;
+    // 깎은 경우: 원래 마스크 픽셀을 가장 가까운 덩어리에 다시 붙임 (여러 출발점 너비 우선)
+    if(er>0){const keep=new Set(bigC.map(c=>c.id));const q=[];for(let i=0;i<gw*gh;i++){if(lab[i]>=0&&keep.has(lab[i]))q.push(i);else lab[i]=-1;}
+      for(let h=0;h<q.length;h++){const j=q[h],x=j%gw;for(const t of [j-1,j+1,j-gw,j+gw]){if(t<0||t>=gw*gh)continue;if((t===j-1&&x===0)||(t===j+1&&x===gw-1))continue;if(m[t]&&lab[t]<0){lab[t]=lab[j];q.push(t);}}}
+      for(const c of comps){c.x0=1e9;c.y0=1e9;c.x1=-1;c.y1=-1;c.n=0;}for(let i=0;i<gw*gh;i++){const l=lab[i];if(l<0)continue;const c=comps[l],x=i%gw,y=(i/gw)|0;c.n++;if(x<c.x0)c.x0=x;if(x>c.x1)c.x1=x;if(y<c.y0)c.y0=y;if(y>c.y1)c.y1=y;}}
+    }
+  if(!comps)return null;
+  const tot=comps.reduce((s,c)=>s+c.n,0);const big=comps.filter(c=>c.n>tot*0.004);if(big.length<2)return null;
   big.sort((a,b)=>(a.y0-b.y0)||(a.x0-b.x0));
   return big.map((cp,k)=>{const pad=Math.ceil(3/s),X0=Math.max(0,Math.floor(cp.x0/s)-pad),Y0=Math.max(0,Math.floor(cp.y0/s)-pad),X1=Math.min(W,Math.ceil((cp.x1+1)/s)+pad),Y1=Math.min(H,Math.ceil((cp.y1+1)/s)+pad);
     const cc=document.createElement('canvas');cc.width=X1-X0;cc.height=Y1-Y0;const cg=cc.getContext('2d');cg.drawImage(art,X0,Y0,X1-X0,Y1-Y0,0,0,X1-X0,Y1-Y0);

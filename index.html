@@ -383,7 +383,10 @@ function importRaw(r,fname,keepBox){
 }
 // 골선(뒤중심·앞중심·골) 표시가 붙은 반쪽 피스는 그 선을 기준으로 펼쳐 한 장으로
 function unfoldBases(bases){let n=0;const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|FOLD/i;
-  for(const b of bases){const P=b.shape0;if(!P||P.length<4)continue;const tx=(b.texts||[]).filter(t=>RX.test(t.s||''));if(!tx.length)continue;
+  for(const b of bases){const P=b.shape0;if(!P||P.length<4)continue;const T0=b.texts||[];const tx=T0.filter(t=>RX.test(t.s||''));
+    // 글자가 한 자씩 따로 들어온 경우("뒤","중","심" 세로쓰기): '중' 가까이에 '심'이 있으면 골선 표시로
+    for(const t of T0){if(!/중/.test(t.s||''))continue;const h=Math.max(3,t.h||5);if(T0.some(u=>u!==t&&/심/.test(u.s||'')&&Math.hypot(u.x-t.x,u.y-t.y)<h*3.5))tx.push(t);}
+    if(!tx.length)continue;
     let best=null;for(const side of [0,1]){const xf=side?b.w:0;const on=P.map(q=>Math.abs(q[0]-xf)<1.2);const ys=P.filter((q,i)=>on[i]).map(q=>q[1]);if(ys.length<2)continue;const ext=Math.max(...ys)-Math.min(...ys);if(ext<b.h*0.4)continue;
       const dT=Math.min(...tx.map(t=>Math.abs(t.x-xf)));if(dT>80)continue;if(!best||dT<best.dT)best={side,xf,on,dT};}
     if(!best)continue;const n0=P.length,on=best.on;let st=-1;for(let i=0;i<n0;i++){if(on[i]&&!on[(i+1)%n0]){st=i;break;}}if(st<0)continue;
@@ -397,8 +400,8 @@ function unfoldBases(bases){let n=0;const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|F
 // 파일 안에 같은 피스의 왼쪽·오른쪽(또는 같은 모양 2장)이 이미 다 있으면 자동 반전 짝을 만들지 않음
 function findTwins(bases){const G=96;const mk=b=>normMask(b.shape0,G);const mkM=b=>normMask(b.shape0.map(q=>[b.w-q[0],q[1]]),G);let n=0;const used=new Set();
   const ar=bases.map(b=>polyArea(b.shape0)),M=bases.map(mk);
-  for(let i=0;i<bases.length;i++){if(used.has(i))continue;const a=bases[i];let best=-1,bv=0;
-    for(let j=i+1;j<bases.length;j++){if(used.has(j))continue;const b=bases[j];
+  for(let i=0;i<bases.length;i++){if(used.has(i)||bases[i].folded)continue;const a=bases[i];let best=-1,bv=0;
+    for(let j=i+1;j<bases.length;j++){if(used.has(j)||bases[j].folded)continue;const b=bases[j];
       if(Math.abs(a.w-b.w)>Math.max(4,0.03*a.w)||Math.abs(a.h-b.h)>Math.max(4,0.03*a.h)||Math.abs(ar[i]-ar[j])>0.04*ar[i])continue;
       const v=Math.max(maskIoU(M[i],mkM(b)),maskIoU(M[i],M[j]));if(v>bv){bv=v;best=j;}}
     if(best>=0&&bv>=0.92){used.add(i);used.add(best);a.pair=false;bases[best].pair=false;a.twin=best;bases[best].twin=i;n++;}}

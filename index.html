@@ -382,21 +382,41 @@ function importRaw(r,fname,keepBox){
   msg(`피스 ${S.bases.length}종 · 총 ${S.pieces.length}장 (반전 짝 ${S.pieces.filter(p=>p.mir).length})`+(folds?` · 골선 피스 ${folds}종은 펼쳐서 한 장으로`:'')+(twins?` · 왼쪽·오른쪽이 이미 다 그려진 피스 ${twins}쌍은 반전 복사 없이 그대로`:''));
 }
 // 골선(뒤중심·앞중심·골) 표시가 붙은 반쪽 피스는 그 선을 기준으로 펼쳐 한 장으로
-function unfoldBases(bases){let n=0;const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|FOLD/i;
-  for(const b of bases){const P=b.shape0;if(!P||P.length<4)continue;const T0=b.texts||[];const tx=T0.filter(t=>RX.test(t.s||''));
-    // 글자가 한 자씩 따로 들어온 경우("뒤","중","심" 세로쓰기): '중' 가까이에 '심'이 있으면 골선 표시로
-    for(const t of T0){if(!/중/.test(t.s||''))continue;const h=Math.max(3,t.h||5);if(T0.some(u=>u!==t&&/심/.test(u.s||'')&&Math.hypot(u.x-t.x,u.y-t.y)<h*3.5))tx.push(t);}
-    if(!tx.length)continue;
-    let best=null;for(const side of [0,1]){const xf=side?b.w:0;const on=P.map(q=>Math.abs(q[0]-xf)<1.2);const ys=P.filter((q,i)=>on[i]).map(q=>q[1]);if(ys.length<2)continue;const ext=Math.max(...ys)-Math.min(...ys);if(ext<b.h*0.4)continue;
-      const dT=Math.min(...tx.map(t=>Math.abs(t.x-xf)));if(dT>80)continue;if(!best||dT<best.dT)best={side,xf,on,dT};}
-    if(!best)continue;const n0=P.length,on=best.on;let st=-1;for(let i=0;i<n0;i++){if(on[i]&&!on[(i+1)%n0]){st=i;break;}}if(st<0)continue;
-    // 접는 선 끝에서 시작해 반대쪽 끝까지(접는 선 자체 제외)
-    const path=[];let i=st;do{path.push(P[i]);i=(i+1)%n0;}while(!on[i]&&path.length<=n0);path.push(P[i]);if(path.length<3)continue;
-    const xf=best.xf,mir=path.slice().reverse().slice(1,-1).map(q=>[2*xf-q[0],q[1]]);let full=path.concat(mir);
-    const mL=l=>l.map(q=>[2*xf-q[0],q[1]]);const keep=b.lines.filter(l=>!l.every(q=>Math.abs(q[0]-xf)<1.2));const lines=keep.concat(keep.map(mL));
-    if(best.side===0){full=full.map(q=>[q[0]+b.w,q[1]]);for(const l of lines)for(const q of l)q[0]+=b.w;b.texts=b.texts.map(t=>({...t,x:t.x+b.w}));b.ox-=b.w;}
-    b.shape0=full;b.lines=lines.map(l=>l.map(q=>[q[0],q[1]]));b.w*=2;b.sym=true;b.pair=false;b.folded=true;b.name=b.name.replace(/\s*$/,'');n++;}
+function foldMarks(b){const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|FOLD/i;const T0=b.texts||[];const tx=T0.filter(t=>RX.test(t.s||''));
+  // 글자가 한 자씩 따로 들어온 경우("뒤","중","심" 세로·가로쓰기): '중' 가까이에 '심'이 있으면 골선 표시
+  for(const t of T0){if(!/중/.test(t.s||''))continue;const h=Math.max(3,t.h||5);if(T0.some(u=>u!==t&&/심/.test(u.s||'')&&Math.hypot(u.x-t.x,u.y-t.y)<Math.max(h*4,60)))tx.push(t);}
+  return tx;}
+// 피스 왼쪽/오른쪽 끝의 곧은 세로선(골선 후보) 찾기: 끝에서 3% 안쪽까지, 같은 x에 세로로 길게 이어진 선
+function foldEdges(b){const P=b.shape0,n=P.length,out=[];
+  for(const side of [0,1]){const lim=Math.max(15,0.06*b.w);const acc={};
+    for(let i=0;i<n;i++){const a=P[i],c=P[(i+1)%n];if(Math.abs(a[0]-c[0])>1.2)continue;const x=(a[0]+c[0])/2;if(side?x<b.w-lim:x>lim)continue;const L=Math.abs(c[1]-a[1]);if(L<0.5)continue;const k=Math.round(x);for(const kk of [k-1,k,k+1])acc[kk]=(acc[kk]||0)+L;}
+    let best=null;for(const k in acc)if(!best||acc[k]>best.L)best={x:+k,L:acc[k]};
+    if(best&&best.L>=b.h*0.35){let s=0,m=0;for(let i=0;i<n;i++){const a=P[i],c=P[(i+1)%n];if(Math.abs(a[0]-c[0])>1.2)continue;const x=(a[0]+c[0])/2;if(Math.abs(x-best.x)>1.6)continue;const L=Math.abs(c[1]-a[1]);s+=x*L;m+=L;}
+      out.push({side,xf:m?s/m:best.x,L:best.L});}}
+  return out;}
+function clipX(P,xf,keepLeft){const o=[],inn=q=>keepLeft?q[0]<=xf:q[0]>=xf;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length],ia=inn(a),ic=inn(c);
+  if(ia)o.push(ia&&!keepLeft&&a[0]<xf?[xf,a[1]]:a.slice());if(ia!==ic){const t=(xf-a[0])/(c[0]-a[0]);o.push([xf,a[1]+(c[1]-a[1])*t]);}}return o;}
+function unfoldOne(b,e){const xf=e.xf,keepLeft=e.side===1;let C=clipX(b.shape0,xf,keepLeft).map(q=>Math.abs(q[0]-xf)<0.8?[xf,q[1]]:q);if(C.length<3)return false;
+  const n=C.length,on=C.map(q=>q[0]===xf);let st=-1;for(let i=0;i<n;i++){if(on[i]&&!on[(i+1)%n]){st=i;break;}}if(st<0)return false;
+  const path=[];let i=st;do{path.push(C[i]);i=(i+1)%n;}while(!on[i]&&path.length<=n);path.push(C[i]);if(path.length<3)return false;
+  // 접는 선 위 점이 경로 중간에 또 있으면(노치 등) 가장 긴 연속 구간을 골선으로
+  const mir=path.slice().reverse().slice(1,-1).map(q=>[2*xf-q[0],q[1]]);let full=path.concat(mir);
+  const mL=l=>l.map(q=>[2*xf-q[0],q[1]]);const onF=q=>Math.abs(q[0]-xf)<1.6;const keep=[];for(const l of b.lines){if(!l.some(q=>keepLeft?q[0]<=xf+1:q[0]>=xf-1))continue;let run=[];
+    for(let k=0;k<l.length;k++){const q=l[k];if(run.length&&onF(q)&&onF(run[run.length-1])){if(run.length>1)keep.push(run);run=[q];continue;}run.push(q);}if(run.length>1)keep.push(run);}const lines=keep.concat(keep.map(mL));
+  const W=2*(keepLeft?xf:b.w-xf);
+  if(!keepLeft){const sh=xf;full=full.map(q=>[q[0]-sh+W/2,q[1]]);for(const l of lines)for(const q of l)q[0]+=-sh+W/2;b.texts=b.texts.map(t=>({...t,x:t.x-sh+W/2}));b.ox+=sh-W/2;}
+  b.shape0=full;b.lines=lines.map(l=>l.map(q=>[q[0],q[1]]));b.w=W;b.sym=true;b.pair=false;b.folded=true;return true;}
+function unfoldBases(bases){let n=0;
+  for(const b of bases){const P=b.shape0;if(!P||P.length<4||b.folded)continue;const tx=foldMarks(b);if(!tx.length)continue;
+    let best=null;for(const e of foldEdges(b)){const dT=Math.min(...tx.map(t=>Math.abs(t.x-e.xf)));if(dT>Math.max(110,0.3*b.w))continue;if(!best||dT<best.dT)best={...e,dT};}
+    if(best&&unfoldOne(b,best))n++;}
   return n;}
+// 수동: 선택한 피스를 곧은 끝선 기준으로 펼치기
+function manualUnfold(b){const E=foldEdges(b);if(!E.length){msg('이 피스는 끝에 곧은 세로선이 없어서 골선으로 펼칠 수 없어요');return;}
+  const tx=foldMarks(b);let e=E.sort((p,q)=>q.L-p.L)[0];if(tx.length){e=E.slice().sort((p,q)=>Math.min(...tx.map(t=>Math.abs(t.x-p.xf)))-Math.min(...tx.map(t=>Math.abs(t.x-q.xf))))[0];}
+  if(!unfoldOne(b,e)){msg('펼치기 실패');return;}
+  const keep=S.pieces.find(p=>p.base===b.i&&!p.mir);S.pieces=S.pieces.filter(p=>p.base!==b.i||p===keep);if(keep){keep.x=Math.min(keep.x,b.ox);}
+  if(S.sel&&!S.pieces.some(p=>p.id===S.sel))S.sel=null;computeFaces();autoLayout();S.undo=[];S.redo=[];renderAll();if(typeof mkRerun==='function')mkRerun();msg(`"${b.name}" 골선 기준으로 펼쳐서 한 장으로 만들었어요`);}
 // 파일 안에 같은 피스의 왼쪽·오른쪽(또는 같은 모양 2장)이 이미 다 있으면 자동 반전 짝을 만들지 않음
 function findTwins(bases){const G=96;const mk=b=>normMask(b.shape0,G);const mkM=b=>normMask(b.shape0.map(q=>[b.w-q[0],q[1]]),G);let n=0;const used=new Set();
   const ar=bases.map(b=>polyArea(b.shape0)),M=bases.map(mk);
@@ -473,7 +493,8 @@ function renderPanels(){
   // piece list
   const L=$('plist');L.innerHTML='';
   for(const b of S.bases){const row=document.createElement('div');row.className='base';
-    row.innerHTML=`<div class="bh"><span class="bn">${esc(b.name)}</span><label class="pair" title="좌우반전 짝 만들기"><input type="checkbox" ${b.pair?'checked':''}> ×2</label></div>`;
+    row.innerHTML=`<div class="bh"><span class="bn">${esc(b.name)}</span>${b.folded?'<span class="pair" title="골선 기준으로 펼친 피스">골선</span>':'<button class="ib fold" title="골선 펼치기: 곧은 끝선을 기준으로 좌우반전해 한 장으로" style="font-size:11px;margin-right:4px">골선 펼치기</button>'}<label class="pair" title="좌우반전 짝 만들기"><input type="checkbox" ${b.pair?'checked':''}> ×2</label></div>`;
+    {const fb=row.querySelector('.fold');if(fb)fb.onclick=e=>{e.stopPropagation();manualUnfold(b);};}
     row.querySelector('input').onchange=e=>{togglePair(b,e.target.checked);mkRerun();};
     for(const p of S.pieces.filter(q=>q.base===b.i).sort((x,y)=>x.mir-y.mir)){
       const r=document.createElement('div');r.className='pc'+(p.id===S.sel?' on':'');

@@ -385,6 +385,11 @@ function importRaw(r,fname,keepBox){
 function foldMarks(b){const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|FOLD/i;const T0=b.texts||[];const tx=T0.filter(t=>RX.test(t.s||''));
   // 글자가 한 자씩 따로 들어온 경우("뒤","중","심" 세로·가로쓰기): '중' 가까이에 '심'이 있으면 골선 표시
   for(const t of T0){if(!/중/.test(t.s||''))continue;const h=Math.max(3,t.h||5);if(T0.some(u=>u!==t&&/심/.test(u.s||'')&&Math.hypot(u.x-t.x,u.y-t.y)<Math.max(h*4,60)))tx.push(t);}
+  // 골선 기호: 끝선에 붙은 반원(보통 두 겹) — 글자가 외곽선(벡터)으로 들어와 텍스트가 없을 때
+  for(const l of b.lines||[]){if(l.length<8)continue;const a=l[0],c=l[l.length-1];const [x0,y0,x1,y1]=bbox(l);const w=x1-x0,h=y1-y0;
+    if(h<6||h>70||w<0.3*h||w>0.75*h)continue;if(Math.abs(a[0]-c[0])>3||Math.abs(Math.abs(a[1]-c[1])-h)>Math.max(2,0.15*h))continue;
+    const ex=(a[0]+c[0])/2;const atR=Math.abs(ex-x1)<2.5,atL=Math.abs(ex-x0)<2.5;if(!atR&&!atL)continue;
+    if(Math.min(ex,b.w-ex)>Math.max(8,0.04*b.w))continue;tx.push({x:ex,y:(y0+y1)/2,s:'골',h:h});}
   return tx;}
 // 피스 왼쪽/오른쪽 끝의 곧은 세로선(골선 후보) 찾기: 끝에서 3% 안쪽까지, 같은 x에 세로로 길게 이어진 선
 function foldEdges(b){const P=b.shape0,n=P.length,out=[];
@@ -402,7 +407,7 @@ function unfoldOne(b,e){const xf=e.xf,keepLeft=e.side===1;let C=clipX(b.shape0,x
   // 접는 선 위 점이 경로 중간에 또 있으면(노치 등) 가장 긴 연속 구간을 골선으로
   const mir=path.slice().reverse().slice(1,-1).map(q=>[2*xf-q[0],q[1]]);let full=path.concat(mir);
   const mL=l=>l.map(q=>[2*xf-q[0],q[1]]);const onF=q=>Math.abs(q[0]-xf)<1.6;const keep=[];for(const l of b.lines){if(!l.some(q=>keepLeft?q[0]<=xf+1:q[0]>=xf-1))continue;let run=[];
-    for(let k=0;k<l.length;k++){const q=l[k];if(run.length&&onF(q)&&onF(run[run.length-1])){if(run.length>1)keep.push(run);run=[q];continue;}run.push(q);}if(run.length>1)keep.push(run);}const lines=keep.concat(keep.map(mL));
+    for(let k=0;k<l.length;k++){const q=l[k];if(run.length&&onF(q)&&onF(run[run.length-1])){if(run.length>1)keep.push(run);run=[q];continue;}run.push(q);}if(run.length>1)keep.push(run);}const glyph=l=>{const [x0,y0,x1,y1]=bbox(l);return Math.max(x1-x0,y1-y0)<20&&Math.min(Math.abs(x0-xf),Math.abs(x1-xf))<45&&!(x0<xf-1&&x1>xf+1)&&l.length>8&&Math.hypot(l[0][0]-l[l.length-1][0],l[0][1]-l[l.length-1][1])<1;};const lines=keep.concat(keep.filter(l=>!glyph(l)).map(mL));
   const W=2*(keepLeft?xf:b.w-xf);
   if(!keepLeft){const sh=xf;full=full.map(q=>[q[0]-sh+W/2,q[1]]);for(const l of lines)for(const q of l)q[0]+=-sh+W/2;b.texts=b.texts.map(t=>({...t,x:t.x-sh+W/2}));b.ox+=sh-W/2;}
   b.shape0=full;b.lines=lines.map(l=>l.map(q=>[q[0],q[1]]));b.w=W;b.sym=true;b.pair=false;b.folded=true;return true;}
@@ -3155,6 +3160,10 @@ function segmentsOf(p){const P=outline(p);const cutPts=[];
     for(let k=0;k<m;k++){if(ang[k]<38)continue;let mx=true;for(let d=-w;d<=w;d++){if(d&&ang[((k+d)%m+m)%m]>ang[k]){mx=false;break;}}if(!mx)continue;
       // 이 샘플에 가장 가까운 P 꼭짓점
       let bi=Q[k][2];if(Q[k][3]>0.5)bi=(bi+1)%n;corner.add(P[bi]);}}
+  // 골선으로 펼친 피스: 오른쪽 반의 꺾인 곳을 왼쪽에도 똑같이 (좌우 나눔이 어긋나지 않게)
+  if(B(p)&&B(p).folded){const cx=B(p).w/2,near=(x,y)=>{let bq=null,bd=36;for(const q of P){const d=(q[0]-x)**2+(q[1]-y)**2;if(d<bd){bd=d;bq=q;}}return bq;};
+    const R=[...corner].filter(q=>q[0]>cx+2),M=[...corner].filter(q=>Math.abs(q[0]-cx)<=2);corner.clear();for(const q of M)corner.add(q);
+    for(const q of R){corner.add(q);const m=near(2*cx-q[0],q[1]);if(m)corner.add(m);}}
   for(const q of cutPts)corner.add(q);
   // 직접 이은 점(Alt+클릭으로 나눈 곳 없애기)
   for(const j of (((S.v3d&&S.v3d.joins)||{})[p.id]||[])){for(const q of [...corner])if(Math.hypot(q[0]-j[0],q[1]-j[1])<4)corner.delete(q);}

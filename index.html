@@ -374,12 +374,26 @@ function importRaw(r,fname,keepBox){
     base.sym=isSym(base); base.pair=!/오른쪽|왼쪽|1장/.test(nm);
     S.bases.push(base);
   });
+  const folds=unfoldBases(S.bases);
   const twins=findTwins(S.bases);
   S.name=fname; computeFaces();
   S.bases.forEach(b=>{S.pieces.push(mkPiece(b.i,false,b.ox,b.oy)); if(b.pair)S.pieces.push(mkPiece(b.i,true,b.ox,b.oy));});
   autoLayout(); S.sel=null;S.art=null;S.undo=[];S.redo=[]; renderAll(); fit();
-  msg(`피스 ${S.bases.length}종 · 총 ${S.pieces.length}장 (반전 짝 ${S.pieces.filter(p=>p.mir).length})`+(twins?` · 왼쪽·오른쪽이 이미 다 그려진 피스 ${twins}쌍은 반전 복사 없이 그대로`:''));
+  msg(`피스 ${S.bases.length}종 · 총 ${S.pieces.length}장 (반전 짝 ${S.pieces.filter(p=>p.mir).length})`+(folds?` · 골선 피스 ${folds}종은 펼쳐서 한 장으로`:'')+(twins?` · 왼쪽·오른쪽이 이미 다 그려진 피스 ${twins}쌍은 반전 복사 없이 그대로`:''));
 }
+// 골선(뒤중심·앞중심·골) 표시가 붙은 반쪽 피스는 그 선을 기준으로 펼쳐 한 장으로
+function unfoldBases(bases){let n=0;const RX=/골|중심|C\.?\s?B\b|C\.?\s?F\b|FOLD/i;
+  for(const b of bases){const P=b.shape0;if(!P||P.length<4)continue;const tx=(b.texts||[]).filter(t=>RX.test(t.s||''));if(!tx.length)continue;
+    let best=null;for(const side of [0,1]){const xf=side?b.w:0;const on=P.map(q=>Math.abs(q[0]-xf)<1.2);const ys=P.filter((q,i)=>on[i]).map(q=>q[1]);if(ys.length<2)continue;const ext=Math.max(...ys)-Math.min(...ys);if(ext<b.h*0.4)continue;
+      const dT=Math.min(...tx.map(t=>Math.abs(t.x-xf)));if(dT>80)continue;if(!best||dT<best.dT)best={side,xf,on,dT};}
+    if(!best)continue;const n0=P.length,on=best.on;let st=-1;for(let i=0;i<n0;i++){if(on[i]&&!on[(i+1)%n0]){st=i;break;}}if(st<0)continue;
+    // 접는 선 끝에서 시작해 반대쪽 끝까지(접는 선 자체 제외)
+    const path=[];let i=st;do{path.push(P[i]);i=(i+1)%n0;}while(!on[i]&&path.length<=n0);path.push(P[i]);if(path.length<3)continue;
+    const xf=best.xf,mir=path.slice().reverse().slice(1,-1).map(q=>[2*xf-q[0],q[1]]);let full=path.concat(mir);
+    const mL=l=>l.map(q=>[2*xf-q[0],q[1]]);const keep=b.lines.filter(l=>!l.every(q=>Math.abs(q[0]-xf)<1.2));const lines=keep.concat(keep.map(mL));
+    if(best.side===0){full=full.map(q=>[q[0]+b.w,q[1]]);for(const l of lines)for(const q of l)q[0]+=b.w;b.texts=b.texts.map(t=>({...t,x:t.x+b.w}));b.ox-=b.w;}
+    b.shape0=full;b.lines=lines.map(l=>l.map(q=>[q[0],q[1]]));b.w*=2;b.sym=true;b.pair=false;b.folded=true;b.name=b.name.replace(/\s*$/,'');n++;}
+  return n;}
 // 파일 안에 같은 피스의 왼쪽·오른쪽(또는 같은 모양 2장)이 이미 다 있으면 자동 반전 짝을 만들지 않음
 function findTwins(bases){const G=96;const mk=b=>normMask(b.shape0,G);const mkM=b=>normMask(b.shape0.map(q=>[b.w-q[0],q[1]]),G);let n=0;const used=new Set();
   const ar=bases.map(b=>polyArea(b.shape0)),M=bases.map(mk);
@@ -3103,7 +3117,10 @@ function segmentsOf(p){const P=outline(p);const cutPts=[];
   // 직접 나눈 점은 외곽선에 점으로 끼워 넣음 (직선 변 가운데도 나눌 수 있게)
   for(const c of (((S.v3d&&S.v3d.cuts)||{})[p.id]||[])){let bi=-1,bd=1e18,bq=null;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((c[0]-a[0])*dx+(c[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const q=[a[0]+dx*t,a[1]+dy*t];const d=Math.hypot(q[0]-c[0],q[1]-c[1]);if(d<bd){bd=d;bi=i;bq=q;}}
     if(bi<0)continue;const a=P[bi],b=P[(bi+1)%P.length];if(Math.hypot(bq[0]-a[0],bq[1]-a[1])<1){cutPts.push(a);continue;}if(Math.hypot(bq[0]-b[0],bq[1]-b[1])<1){cutPts.push(b);continue;}P.splice(bi+1,0,bq);cutPts.push(bq);}
-  const n=P.length;const corner=new Set();const _bb=bbox(P),tall=(_bb[3]-_bb[1])>(_bb[2]-_bb[0])*2;
+  const n=P.length;const corner=new Set();const _bb=bbox(P);const tall=(()=>{const w=_bb[2]-_bb[0],h=_bb[3]-_bb[1];if(h<w*2)return false;
+    // 바지 다리판(밑위가 옆으로 튀어나옴)만 — 긴 반쪽 몸판·소매는 해당 안 됨
+    const y=_bb[3]-Math.max(3,h*0.01);let x0=1e9,x1=-1e9;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];if((a[1]-y)*(c[1]-y)<=0&&a[1]!==c[1]){const x=a[0]+(y-a[1])/(c[1]-a[1])*(c[0]-a[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);}}
+    let pl=P[0],pr=P[0];for(const q of P){if(q[0]<pl[0])pl=q;if(q[0]>pr[0])pr=q;}const pL=x0-pl[0],pR=pr[0]-x1;const c=pR>pL?pr:pl,pro=Math.max(pL,pR);return pro>w*0.1&&c[1]>_bb[1]+h*0.12&&c[1]<_bb[1]+h*0.5;})();
   // 꺾인 곳 찾기: 외곽을 3mm 간격으로 다시 나눠 앞뒤 12mm 방향 차이로 판단 (노치·작은 꺾임은 무시, 직각 모서리는 확실히)
   {const Q=[],QI=[];let acc=0;for(let i=0;i<n;i++){const a=P[i],b=P[(i+1)%n];const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(acc<=1e-9||true){}
       if(L<1e-9)continue;QI.push(Q.length);while(acc<L){Q.push([a[0]+(b[0]-a[0])*acc/L,a[1]+(b[1]-a[1])*acc/L,i,acc/L]);acc+=3;}acc-=L;}
@@ -3144,10 +3161,18 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
     const tp=topProf(P,bb),yc=tp(bb[0]+w/2),ys=Math.min(tp(bb[0]+w*0.2),tp(bb[0]+w*0.8)),dome=(Math.min(tp(bb[0]+w*0.06),tp(bb[0]+w*0.94))-yc)/h,dip=(yc-ys)/h;
     // 양옆 세로 길이 비슷한지 (소매는 밑선 두 개가 같음, 반쪽 앞판은 가운데선이 옆선보다 훨씬 김)
     const ext=f=>{const ys2=P.filter(f).map(q=>q[1]);return ys2.length?Math.max(...ys2)-Math.min(...ys2):0;};const eL=ext(q=>q[0]<bb[0]+w*0.06),eR=ext(q=>q[0]>bb[2]-w*0.06);const sideR=Math.min(eL,eR)/(Math.max(eL,eR)||1);
-    return {p,w,h,area:Math.abs(polyArea(P)),sym,dome,dip,sideR,rect:Math.abs(polyArea(P))>w*h*0.96};});
+    // 반쪽 피스: 한쪽 끝이 곧은 세로선(가운데선)으로 높이 절반 넘게 / 그 가운데선 윗끝이 얼마나 내려와 있는지(목 파임) / 아래로 갈수록 좁아지는지
+    const onS=x=>P.filter(q=>Math.abs(q[0]-x)<1.5).map(q=>q[1]);const sL=onS(bb[0]),sR=onS(bb[2]);const fL=sL.length>1?Math.max(...sL)-Math.min(...sL):0,fR=sR.length>1?Math.max(...sR)-Math.min(...sR):0;
+    const half=Math.max(fL,fR)>h*0.5,cs=fL>=fR?sL:sR,neck=half?(Math.min(...cs)-bb[1])/h:0;
+    const rowW=f=>{const y=bb[1]+h*f;let x0=1e9,x1=-1e9;for(let k=0;k<P.length;k++){const a=P[k],c=P[(k+1)%P.length];if((a[1]-y)*(c[1]-y)<=0&&a[1]!==c[1]){const x=a[0]+(y-a[1])/(c[1]-a[1])*(c[0]-a[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);}}return x1>x0?x1-x0:0;};const taper=rowW(0.85)/(rowW(0.3)||1);
+    return {p,w,h,area:Math.abs(polyArea(P)),sym,dome,dip,sideR,half,neck,taper,rect:Math.abs(polyArea(P))>w*h*0.96};});
   const maxA=Math.max(...info.map(i=>i.area));const artN=p=>p.art.filter(a=>a.vis!==false).length;
   // 바지: 세로로 긴 큰 피스(다리판)가 두 종류 이상 → 넓은 쪽이 뒤판
-  {const legs=info.filter(i=>i.h>i.w*2.2&&i.area>maxA*0.45);const bases=[...new Set(legs.map(i=>i.p.base))];
+  // 바지 다리판: 세로로 길고, 소매가 아니고, 위쪽(15~50% 높이)에 한쪽으로 밑위가 튀어나와 있어야 함
+  const crotchOK=i=>{const P=outline(i.p),bb=bbox(P),w=bb[2]-bb[0],h=bb[3]-bb[1];const I=legInfo(P,bb);const tw=I.row(bb[1]+h*0.03);if(!tw||(tw[1]-tw[0])<w*0.45)return false;/* 위(허리)가 넓게 평평해야 바지 — 소매산은 위가 좁음 */const hem=I.row(bb[1]+h*0.6);if(!hem)return false;/* 무릎 높이 기준 (나팔 밑단이 넓어도) */let pl=P[0],pr=P[0];for(const q of P){if(q[0]<pl[0])pl=q;if(q[0]>pr[0])pr=q;}
+    const c=I.cr==='R'?pr:pl,pro=I.cr==='R'?pr[0]-hem[1]:hem[0]-pl[0];return pro>w*0.1&&c[1]>bb[1]+h*0.12&&c[1]<bb[1]+h*0.5;};
+  const isSleeve=i=>!i.half&&i.dome>0.06&&i.h>i.w*0.6&&(i.sym>0.8&&i.sideR>0.45||i.taper<0.8)&&i.area>maxA*0.12;
+  {const legs=info.filter(i=>i.h>i.w*2.2&&i.area>maxA*0.45&&!isSleeve(i)&&crotchOK(i));const bases=[...new Set(legs.map(i=>i.p.base))];
     if(bases.length>=2){const wOf=b=>Math.max(...legs.filter(i=>i.p.base===b).map(i=>i.w));bases.sort((a,b)=>wOf(b)-wOf(a));
       // 요크: 뒤판 윗너비와 폭이 비슷한 낮은 쐐기 모양
       const bk=legs.find(i=>i.p.base===bases[0]);let bTop=0;if(bk){const P0=outline(bk.p),b0=bbox(P0);const I0=legInfo(P0,b0);const rw=I0.row(b0[1]+(b0[3]-b0[1])*0.02);bTop=rw?rw[1]-rw[0]:0;}
@@ -3157,7 +3182,7 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
       // 허리밴드가 반전 짝만 있으면 그걸로
       if(!Object.values(R).includes('band')){const bi=info.find(i=>Math.max(i.w,i.h)>450&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*6);if(bi)R[bi.p.id]='band';}
       return R;}}
-  const isSleeve=i=>i.sym>0.8&&i.dome>0.06&&i.sideR>0.45&&i.area>maxA*0.12;
+
   // 좌우대칭 큰 몸판(통판): 피스 종류(base)별로 하나씩 — 목둘레가 얕은 쪽이 뒤판, 깊은 쪽이 앞판
   const full=[],seen=new Set();for(const i of info.filter(i=>!isSleeve(i)&&!i.rect&&i.sym>0.9&&i.dip>-0.01&&i.area>maxA*0.6).sort((a,b)=>b.area-a.area)){if(seen.has(i.p.base))continue;seen.add(i.p.base);full.push(i);}
   const pickOf=base=>info.filter(i=>i.p.base===base).map(i=>i.p).sort((a,b)=>artN(b)-artN(a))[0];
@@ -3167,22 +3192,35 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
     if(back&&i.p.base===back.p.base)r=i.p===backPick?'back':'none';
     else if(front&&i.p.base===front.p.base)r=i.p===frontPick?'front':'none';
     else if(isSleeve(i))r=i.p.mir?'sleeveL':'sleeveR';
-    else if(i.sym<0.86&&i.area>maxA*0.3)r=front?'none':back?(i.p.mir?'frontL':'frontR'):(i.p.mir?'backL':'backR');
+    else if((i.half||i.sym<0.86)&&!i.rect&&i.area>maxA*0.3)r=front?'none':back?(i.p.mir?'frontL':'frontR'):(i.p.mir?'backL':'backR');
     R[i.p.id]=r;}
   // 소매가 두 장인데 둘 다 같은 쪽으로 잡히면(반전 없이 2장) 하나를 반대쪽으로
   const sl=info.filter(i=>R[i.p.id].startsWith('sleeve'));if(sl.length===2&&R[sl[0].p.id]===R[sl[1].p.id]){R[sl[0].p.id]='sleeveR';R[sl[1].p.id]='sleeveL';}
   // 뒤판이 반쪽 두 장이고 앞판도 반쪽이면: 면적 큰 쌍을 뒤판으로
   if(!back){const halves=info.filter(i=>R[i.p.id].startsWith('back'));const bases=[...new Set(halves.map(i=>i.p.base))];
-    if(bases.length>1){bases.sort((a,b)=>halves.find(i=>i.p.base===b).area-halves.find(i=>i.p.base===a).area);for(const i of halves)if(i.p.base!==bases[0])R[i.p.id]=i.p.mir?'frontL':'frontR';}}
+    // 반쪽끼리면 가운데선 윗끝(목 파임)이 얕은 쪽이 뒤판, 깊은 쪽이 앞판
+    if(bases.length>1){const nk=b=>halves.find(i=>i.p.base===b).neck;bases.sort((a,b)=>nk(a)-nk(b));for(const i of halves)if(i.p.base!==bases[0])R[i.p.id]=i.p.mir?'frontL':'frontR';}}
   return R;}
 const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',pantsFL:'바지 앞(왼)',pantsFR:'바지 앞(오른)',pantsBL:'바지 뒤(왼)',pantsBR:'바지 뒤(오른)',band:'허리밴드',yoke:'요크(뒤)',skirtF:'스커트 앞(겉)',skirtB:'스커트 뒤(겉)',patch:'주머니(올리기)',none:'빼기'};
 // ── 자동 봉제 추천: 길이가 같은 변끼리 (1:1), 소매산 = 앞+뒤 진동둘레 (1:2)
-function autoSeams(){const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]==='none'||V.roles[pid]==='patch')continue;segs.push(...o.segs);}
+// 진동둘레와 옆선이 한 변으로 이어진 몸판(드롭숄더 등): 다른 몸판의 진동 깊이에 맞춰 그 높이에서 나눔
+function fixArmholes(){const bodies=[...V.segs.keys()].filter(k=>/^(front|back)/.test(V.roles[k]||''));if(bodies.length<2)return;const info=[];
+  for(const pid of bodies){const o=V.segs.get(pid),bb=bbox(o.P),w=bb[2]-bb[0],h=bb[3]-bb[1];const st=straightSide(o.P,bb);const half=/[LR]$/.test(V.roles[pid]);
+    const outerX=[];if(half){// 바깥쪽 = 가장 높은 점(목옆점)에서 곧게 뻗은 어깨선이 닿는 쪽 (목둘레는 휘어 있음)
+      let T=o.P[0];for(const q of o.P)if(q[1]<T[1])T=q;let sh=null,bs=-1;for(const sg of o.segs){const a=sg.pts[0],c=sg.pts[sg.pts.length-1];const near=Math.hypot(a[0]-T[0],a[1]-T[1])<3?c:Math.hypot(c[0]-T[0],c[1]-T[1])<3?a:null;if(!near)continue;const st2=Math.hypot(c[0]-a[0],c[1]-a[1])/(sg.L||1);if(st2>bs){bs=st2;sh=near;}}
+      outerX.push(sh?(Math.abs(sh[0]-bb[0])<Math.abs(sh[0]-bb[2])?bb[0]:bb[2]):(st==='L'?bb[2]:bb[0]));}else outerX.push(bb[0],bb[2]);
+    for(const ox of outerX)for(const sg of o.segs){const a=sg.pts[0],c=sg.pts[sg.pts.length-1];const top=a[1]<c[1]?a:c,bot=a[1]<c[1]?c:a;if(top[1]>bb[1]+h*0.15||Math.abs(top[0]-ox)>w*0.15)continue;
+      const xs=sg.pts.map(q=>q[0]);if(Math.max(...xs.map(x=>Math.abs(x-ox)))>w*0.35)continue;const drop=bot[1]-top[1];info.push({pid,sg,top,drop,h,kind:drop<h*0.55?'arm':drop>h*0.7?'merged':'?'});}}
+  const arms=info.filter(i=>i.kind==='arm').map(i=>i.drop);if(!arms.length)return;arms.sort((a,b)=>a-b);const d=arms[arms.length>>1];
+  for(const i of info.filter(i=>i.kind==='merged')){const y=i.top[1]+d;let best=null;for(let k=1;k<i.sg.pts.length;k++){const a=i.sg.pts[k-1],c=i.sg.pts[k];if((a[1]-y)*(c[1]-y)<=0&&a[1]!==c[1]){const t=(y-a[1])/(c[1]-a[1]);best=[a[0]+(c[0]-a[0])*t,y];break;}}
+    if(!best)continue;const C=(S.v3d.cuts=S.v3d.cuts||{});const L=(C[i.pid]=C[i.pid]||[]);if(L.some(c=>Math.hypot(c[0]-best[0],c[1]-best[1])<5))continue;L.push([+best[0].toFixed(1),+best[1].toFixed(1)]);
+    V.segs.set(i.pid,segmentsOf(S.pieces.find(p=>p.id===i.pid)));}}
+function autoSeams(){try{fixArmholes();}catch(e){console.warn(e);}const segs=[];for(const [pid,o] of V.segs){if(V.roles[pid]==='none'||V.roles[pid]==='patch')continue;segs.push(...o.segs);}
   const used=new Set(),out=[];const roleOf=s=>V.roles[s.pid]||'none';const kind=r=>r.startsWith('sleeve')?'S':(r.startsWith('front')||r.startsWith('pantsF'))?'F':(r.startsWith('back')||r.startsWith('pantsB'))?'B':r==='band'?'W':r==='skirtF'?'KF':r==='skirtB'?'KB':'N';
   const baseOf=s=>{const p=S.pieces.find(q=>q.id===s.pid);return p?p.base:-1;};
   // 1:1은 앞판↔뒤판(어깨·옆선), 반쪽 뒤판끼리(뒤중심)만. 같은 피스의 좌우 짝끼리는 길이가 다 같아서 제외
   const ok=(a,b)=>{if(a.pid===b.pid)return false;const ka=kind(roleOf(a)),kb=kind(roleOf(b));if(roleOf(a).startsWith('pants')&&roleOf(b).startsWith('pants')&&ka!==kb&&legSign(a.pid)!==legSign(b.pid))return false;/* 앞·뒤는 같은 다리끼리만 */if(ka[0]==='K'||kb[0]==='K')return ka[0]==='K'&&kb[0]==='K'&&(ka!==kb||baseOf(a)===baseOf(b));if((ka==='F'&&kb==='B')||(ka==='B'&&kb==='F'))return true;
-    if(ka==='B'&&kb==='B'&&baseOf(a)===baseOf(b)&&/[LR]$/.test(roleOf(a))&&!roleOf(a).startsWith('pants'))return true;if(roleOf(a).startsWith('pants')&&ka===kb&&baseOf(a)===baseOf(b)){/* 바지 밑위(앞·뒤 가운데)만: 피스 위쪽 */const hi=sg=>{const o=V.segs.get(sg.pid),bb=bbox(o.P);const my=sg.pts.reduce((t,q)=>t+q[1],0)/sg.pts.length;return my<bb[1]+(bb[3]-bb[1])*0.38;};return hi(a)&&hi(b);}return false;};
+    if(ka==='B'&&kb==='B'&&baseOf(a)===baseOf(b)&&/[LR]$/.test(roleOf(a))&&!roleOf(a).startsWith('pants')){/* 반쪽 뒤판끼리는 가운데선(곧은 세로 끝선)만 */const ctr=sg=>{const o=V.segs.get(sg.pid),bb=bbox(o.P);const on=x=>sg.pts.filter(q=>Math.abs(q[0]-x)<2).length/sg.pts.length;return Math.max(on(bb[0]),on(bb[2]))>0.8;};return ctr(a)&&ctr(b);}if(roleOf(a).startsWith('pants')&&ka===kb&&baseOf(a)===baseOf(b)){/* 바지 밑위(앞·뒤 가운데)만: 피스 위쪽 */const hi=sg=>{const o=V.segs.get(sg.pid),bb=bbox(o.P);const my=sg.pts.reduce((t,q)=>t+q[1],0)/sg.pts.length;return my<bb[1]+(bb[3]-bb[1])*0.38;};return hi(a)&&hi(b);}return false;};
   // 처음 배치했을 때 3D 위치 (같은 길이 변이 여러 개면 가까운 쪽끼리)
   const mid=new Map();for(const sg of segs){const o=V.segs.get(sg.pid),bb=bbox(o.P),st=straightSide(o.P,bb);const q=sg.pts[Math.floor(sg.pts.length/2)];mid.set(sid(sg),bodyPos(roleOf(sg),q,bb,st,false,null,o.P,sg.pid)||[0,0,0]);}
   const dist=(a,b)=>{const p=mid.get(sid(a)),q=mid.get(sid(b));return Math.hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]);};
@@ -3286,7 +3324,7 @@ function meshPiece(P,h){const pts=[];const bIdx=[];// 외곽: 간격 h로 다시
 // 외곽 다각형의 꼭짓점 인덱스 → 외곽 길이 위치
 function sAt(M,P,q){let best=0,bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-q[0],a[1]+t*dy-q[1]);if(d<bd){bd=d;best=M.cum[i]+t*(M.cum[i+1]-M.cum[i]);}}return best;}
 // ── 마네킹 (mm, y 위)
-const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:50,armLen:660,armAng:40};
+const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:36,armLen:660,armAng:40};
 // 사람 형태 몸(계산용): 높이별 몸통 단면(타원) + 경사진 어깨 캡슐 + 목 + 팔 캡슐
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
@@ -3304,7 +3342,10 @@ function collide(p,extra){const th=7+(extra||0);let hit=false;
   const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;hit=true;}}
   for(const side of [-1,1]){const [a,b]=shSeg(side);if(capPush(p,a,b,SHC.r+th))hit=true;}
   if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;hit=true;}}
-  for(const side of [-1,1]){const A=armAxis(side);if(capPush(p,A.s0,A.e,BODY.armR+th))hit=true;}return hit;}
+  // 팔: 위팔 굵기 → 손목으로 갈수록 가늘게 (슬림 소매도 팔을 감쌀 수 있게)
+  for(const side of [-1,1]){const A=armAxis(side);if(taperPush(p,A.s0,A.e,BODY.armR+th-4,BODY.armR*0.45+th-4))hit=true;}return hit;}
+function taperPush(p,a,b,r0,r1){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
+  const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w),r=r0+(r1-r0)*t;if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;return true;}return false;}
 // 몸 표면의 앞뒤 두께(z) — 처음 배치 때 윗부분을 몸에 붙여 놓는 데 씀
 function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2));
   for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);if(d<SHC.r)z=Math.max(z,Math.sqrt(SHC.r**2-d*d));}
@@ -3314,13 +3355,17 @@ function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[
   const y=top-(q[1]-bb[1]);
   if(role==='back'){return wrap(205,Math.PI,1,q[0]-cx,y);}
   if(role==='front'){return wrap(205,0,1,q[0]-cx,y);}
-  if(role==='sleeveL'||role==='sleeveR'){const side=role==='sleeveR'?1:-1;const A=armAxis(side);const R=Math.max(BODY.armR+30,w/(2*Math.PI));const th=(q[0]-cx)/R*side*(flip?-1:1);const t=(q[1]-bb[1])-60;
+  if(role==='sleeveL'||role==='sleeveR'){const side=role==='sleeveR'?1:-1;const A=armAxis(side);const R=Math.max(BODY.armR+8,w/(2*Math.PI));/* 닫힌 원통으로 시작 (벌어진 틈으로 팔이 빠지지 않게) */const th=(q[0]-cx)/R*side*(flip?-1:1);const t=(q[1]-bb[1])-60;
     const c=[A.s0[0]+A.dir[0]*t,A.s0[1]+A.dir[1]*t,0];const a=BODY.armAng*Math.PI/180,n=[side*Math.cos(a),Math.sin(a),0];
     return [c[0]+R*Math.cos(th)*n[0],c[1]+R*Math.cos(th)*n[1],R*Math.sin(th)];}
   return null;}
 // 반쪽 판의 "가운데선"이 몸 가운데로 오도록: 곧은 쪽 판단
 // 가운데선 쪽 = 위아래로 곧게 길게 뻗은 쪽 (옆선은 진동 아래부터라 더 짧음)
 function straightSide(P,bb){const w=bb[2]-bb[0],ext=f=>{const ys=P.filter(f).map(q=>q[1]);return ys.length?Math.max(...ys)-Math.min(...ys):0;};
+  // 반쪽 몸판: 가장 높은 점(목옆점)에서 양쪽으로 80mm 따라가 더 곧은 쪽이 어깨 → 그 반대가 가운데선 (드롭숄더처럼 양옆이 다 곧아도 맞게)
+  let ti=0;for(let i=1;i<P.length;i++)if(P[i][1]<P[ti][1])ti=i;const T=P[ti];
+  if(T[0]>bb[0]+w*0.12&&T[0]<bb[2]-w*0.12){const walk=d=>{let L=0,i=ti,q=T;while(L<80){const j=(i+d+P.length)%P.length;L+=Math.hypot(P[j][0]-P[i][0],P[j][1]-P[i][1]);i=j;if(i===ti)break;}q=P[i];return {q,st:Math.hypot(q[0]-T[0],q[1]-T[1])/(L||1)};};
+    const a=walk(1),c=walk(-1);if(Math.abs(a.st-c.st)>0.015){const sh=a.st>c.st?a.q:c.q;return sh[0]>T[0]?'L':'R';}}
   const L=ext(q=>q[0]<bb[0]+w*0.04),R=ext(q=>q[0]>bb[2]-w*0.04);return L>=R?'L':'R';}
 // 바지 다리판: 옆선 반대쪽(밑위가 튀어나온 쪽)이 안쪽. 밑위 위는 몸통 둘레, 아래는 다리 둘레에 감음
 const LEGI=new Map();
@@ -3446,6 +3491,9 @@ function sleeveXf(sim){const xf={},grp=new Map();const own=i=>sim.pieces.find(pc
     const d=armAxis(side).dir,R=T.R;const rd=[R[0]*d[0]+R[1]*d[1]+R[2]*d[2],R[3]*d[0]+R[4]*d[1]+R[5]*d[2],R[6]*d[0]+R[7]*d[1]+R[8]*d[2]];
     const ax=[rd[1]*d[2]-rd[2]*d[1],rd[2]*d[0]-rd[0]*d[2],rd[0]*d[1]-rd[1]*d[0]];const sn=Math.hypot(...ax),cs=rd[0]*d[0]+rd[1]*d[1]+rd[2]*d[2];
     if(sn>1e-6){const k=ax.map(v=>v/sn),K=[0,-k[2],k[1],k[2],0,-k[0],-k[1],k[0],0];const Q=[1,0,0,0,1,0,0,0,1];const K2=mm3(K,K);for(let i=0;i<9;i++)Q[i]+=sn*K[i]+(1-cs)*K2[i];T.R=mm3(Q,R);}
+    // 소매 원통의 축이 팔 축 위에 오게 평행 이동 (드롭숄더처럼 진동이 팔 아래에 있어도 팔이 소매 안에 들어가게)
+    {const A=armAxis(side),R2=T.R;const s0=A.s0;const v=[s0[0]-T.ca[0],s0[1]-T.ca[1],s0[2]-T.ca[2]];const p0=[R2[0]*v[0]+R2[1]*v[1]+R2[2]*v[2]+T.cb[0],R2[3]*v[0]+R2[4]*v[1]+R2[5]*v[2]+T.cb[1],R2[6]*v[0]+R2[7]*v[1]+R2[8]*v[2]+T.cb[2]];
+      const dlt=[s0[0]-p0[0],s0[1]-p0[1],s0[2]-p0[2]];const dd=d[0]*dlt[0]+d[1]*dlt[1]+d[2]*dlt[2];T.cb=[T.cb[0]+dlt[0]-d[0]*dd,T.cb[1]+dlt[1]-d[1]*dd,T.cb[2]+dlt[2]-d[2]*dd];}
     xf[pid]=T;}
   return xf;}
 function mm3(A,B){const C=new Array(9).fill(0);for(let r=0;r<3;r++)for(let c=0;c<3;c++)for(let k=0;k<3;k++)C[r*3+c]+=A[r*3+k]*B[k*3+c];return C;}
@@ -3473,6 +3521,8 @@ function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=(sim.t<120?0:-0.16
   if(sim.pin)for(let k=0;k<sim.pin.length;k+=2){const j=sim.pin[k]*3+1,y0=sim.pin[k+1]-4;if(X[j]<y0){X[j]=y0;Xo[j]=y0;}}
   // 늘어짐 방지(변형 제한): 원래 길이보다 3% 넘게 늘어난 변은 3%까지 당김 — 시간이 지나도 처지지 않게
   for(let pass=0;pass<3;pass++)for(let e=0;e<E.length;e+=4){if(E[e+3]<0.6)continue;const a=E[e]*3,b=E[e+1]*3,r=E[e+2]*1.03;const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<=r)continue;const f=(d-r)/d*0.5;X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
+  // 봉제는 마지막에 한 번 더 확실히 (변형 제한이 봉제를 다시 벌리지 않게)
+  if(sim.t>150){const SP=sim.SP;for(let k=0;k<SP.length;k+=2){const a=SP[k]*3,b=SP[k+1]*3;let dx=(X[b]-X[a])*0.5,dy=(X[b+1]-X[a+1])*0.5,dz=(X[b+2]-X[a+2])*0.5;const m=Math.hypot(dx,dy,dz);if(m>6){const f=6/m;dx*=f;dy*=f;dz*=f;}X[a]+=dx;X[a+1]+=dy;X[a+2]+=dz;X[b]-=dx;X[b+1]-=dy;X[b+2]-=dz;}}
   // 속도 제한(폭주 방지)
   let vs=0;for(let i=0;i<N*3;i+=3){const vx=X[i]-Xo[i],vy=X[i+1]-Xo[i+1],vz=X[i+2]-Xo[i+2];const v=Math.sqrt(vx*vx+vy*vy+vz*vz);vs+=v;if(v>8){const k=8/v;Xo[i]=X[i]-vx*k;Xo[i+1]=X[i+1]-vy*k;Xo[i+2]=X[i+2]-vz*k;}}
   // 다 자리 잡으면 멈춤 (오래 돌리면 조금씩 구겨지고 틀어지는 것 방지)
@@ -3490,7 +3540,7 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));
   const cap=(a,b,r)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,L,8,20),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);};
-  for(const side of [-1,1]){const [a,b]=shSeg(side);cap(a,b,SHC.r);const A=armAxis(side);cap(A.s0,A.e,BODY.armR);}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);cap(a,b,SHC.r);const A=armAxis(side);const L=Math.hypot(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]);const am=new THREE.Mesh(new THREE.CylinderGeometry(BODY.armR-4,BODY.armR*0.45-4,L,20),mat);am.position.set((A.s0[0]+A.e[0])/2,(A.s0[1]+A.e[1])/2,(A.s0[2]+A.e[2])/2);am.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),new THREE.Vector3(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]).normalize());grp.add(am);}
   for(const side of [-1,1]){const L=Math.hypot(LEG.x1-LEG.x0,LEG.y1-LEG.y0);const lg=new THREE.Mesh(new THREE.CylinderGeometry(LEG.r0,LEG.r1,L,24),mat);lg.position.set(side*(LEG.x0+LEG.x1)/2,(LEG.y0+LEG.y1)/2,0);grp.add(lg);}
   const nk=new THREE.Mesh(new THREE.CylinderGeometry(52,58,200,24),mat);nk.position.y=1520;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+110;grp.add(hd);
   return grp;}

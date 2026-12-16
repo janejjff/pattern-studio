@@ -3647,7 +3647,18 @@ async function start3D(){const box=$$('v3dView');await loadThree();const T=V.thr
     const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:0.85,polygonOffset:true,polygonOffsetFactor:-2}));m.userData.pa=pa;T.scene.add(m);T.patch.push(m);}
   if(V.mode==='pants'){T.orb.tgt=[0,620,0];T.orb.r=Math.max(T.orb.r,3600);}else{T.orb.tgt=[0,1200,0];}
   syncMeshes();V.run=true;loop();if(V.unsewn&&V.unsewn.length)msg(`봉제 안 된 피스 ${V.unsewn.length}개는 3D에서 뺐어요 — 주머니는 역할을 '주머니(올리기)'로 바꿔 몸판 위에 끌어다 놓으세요`);}
-function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array;pos.set(X.subarray(pc.off*3,(pc.off+pc.n)*3));m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();}}
+function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;const own=new Map();
+  for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array;pos.set(X.subarray(pc.off*3,(pc.off+pc.n)*3));
+    // 보여줄 때만 살짝 매끈하게 (계산 격자의 자글자글한 꺾임 제거, 외곽·봉제선 점은 그대로)
+    let A=m.userData.adj;if(!A){A=Array.from({length:pc.n},()=>new Set());for(const t of pc.tris){const a=t[0]-pc.off,b=t[1]-pc.off,c=t[2]-pc.off;A[a].add(b).add(c);A[b].add(a).add(c);A[c].add(a).add(b);}A=A.map(st=>[...st]);m.userData.adj=A;}
+    const nb=pc.M.nb;for(let it=0;it<2;it++){const src=pos.slice();for(let i=nb;i<pc.n;i++){const L=A[i];if(!L||!L.length)continue;let x=0,y=0,z=0;for(const j of L){x+=src[j*3];y+=src[j*3+1];z+=src[j*3+2];}const k=1/L.length,w=it?-0.3:0.5;
+      pos[i*3]+=w*(x*k-src[i*3]);pos[i*3+1]+=w*(y*k-src[i*3+1]);pos[i*3+2]+=w*(z*k-src[i*3+2]);}}
+    m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();own.set(pc.off,m);}
+  // 봉제선 양쪽 법선을 같게 → 피스 경계에 각진 선이 안 보이게
+  const SP=V.sim.SP;if(SP&&SP.length){const find=i=>{for(const m of T.cloth){const pc=m.userData.pc;if(i>=pc.off&&i<pc.off+pc.n)return [m,i-pc.off];}return null;};const cache=V.sim._spm||(V.sim._spm=Array.from({length:SP.length},(_,k)=>find(SP[k])));
+    for(let k=0;k<SP.length;k+=2){const a=cache[k],b=cache[k+1];if(!a||!b)continue;const na=a[0].geometry.attributes.normal.array,nb2=b[0].geometry.attributes.normal.array;const ia=a[1]*3,ib=b[1]*3;
+      let x=na[ia]+nb2[ib],y=na[ia+1]+nb2[ib+1],z=na[ia+2]+nb2[ib+2];const d=na[ia]*nb2[ib]+na[ia+1]*nb2[ib+1]+na[ia+2]*nb2[ib+2];if(d<0)continue;const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;na[ia]=nb2[ib]=x;na[ia+1]=nb2[ib+1]=y;na[ia+2]=nb2[ib+2]=z;}
+    for(const m of T.cloth)m.geometry.attributes.normal.needsUpdate=true;}}
 function syncPatches(){const T=V.three;if(!T||!T.patch||!V.sim)return;const X=V.sim.X;for(const m of T.patch){const pa=m.userData.pa,pos=m.geometry.attributes.position.array,off=pa.host.off;
     for(let i=0;i<pa.bind.length;i++){const [a,b,c,l0,l1,l2]=pa.bind[i];const A=(a+off)*3,Bq=(b+off)*3,C=(c+off)*3;
       const p=[X[A]*l0+X[Bq]*l1+X[C]*l2,X[A+1]*l0+X[Bq+1]*l1+X[C+1]*l2,X[A+2]*l0+X[Bq+2]*l1+X[C+2]*l2];

@@ -3243,8 +3243,10 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
   if(!back){const halves=info.filter(i=>R[i.p.id].startsWith('back'));const bases=[...new Set(halves.map(i=>i.p.base))];
     // 반쪽끼리면 가운데선 윗끝(목 파임)이 얕은 쪽이 뒤판, 깊은 쪽이 앞판
     if(bases.length>1){const nk=b=>halves.find(i=>i.p.base===b).neck;bases.sort((a,b)=>nk(a)-nk(b));for(const i of halves)if(i.p.base!==bases[0])R[i.p.id]=i.p.mir?'frontL':'frontR';}}
+  // 넥립: 가늘고 긴 직사각형(길이 250~700mm) — 몸판이 있으면 한 장만 목둘레에
+  if(Object.values(R).some(r=>/^(front|back)/.test(r))){const nb=info.filter(i=>R[i.p.id]==='none'&&!i.p.mir&&Math.max(i.w,i.h)>250&&Math.max(i.w,i.h)<750&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5).sort((a,b)=>b.area-a.area)[0];if(nb)R[nb.p.id]='neck';}
   return R;}
-const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',pantsFL:'바지 앞(왼)',pantsFR:'바지 앞(오른)',pantsBL:'바지 뒤(왼)',pantsBR:'바지 뒤(오른)',band:'허리밴드',yoke:'요크(뒤)',skirtF:'스커트 앞(겉)',skirtB:'스커트 뒤(겉)',patch:'주머니(올리기)',none:'빼기'};
+const ROLE_N={back:'뒤판',backL:'뒤판(왼)',backR:'뒤판(오른)',front:'앞판(통판)',frontL:'앞판(왼)',frontR:'앞판(오른)',sleeveL:'소매(왼)',sleeveR:'소매(오른)',pantsFL:'바지 앞(왼)',pantsFR:'바지 앞(오른)',pantsBL:'바지 뒤(왼)',pantsBR:'바지 뒤(오른)',band:'허리밴드',yoke:'요크(뒤)',skirtF:'스커트 앞(겉)',skirtB:'스커트 뒤(겉)',patch:'주머니(올리기)',neck:'넥립',none:'빼기'};
 // ── 자동 봉제 추천: 길이가 같은 변끼리 (1:1), 소매산 = 앞+뒤 진동둘레 (1:2)
 // 진동둘레와 옆선이 한 변으로 이어진 몸판(드롭숄더 등): 다른 몸판의 진동 깊이에 맞춰 그 높이에서 나눔
 function fixArmholes(){const bodies=[...V.segs.keys()].filter(k=>/^(front|back)/.test(V.roles[k]||''));if(bodies.length<2)return;const info=[];
@@ -3306,6 +3308,14 @@ function autoSeams(){try{fixArmholes();}catch(e){console.warn(e);}const segs=[];
   const cand=[];for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const a=segs[i],b=segs[j];if(!free(a)||!free(b)||!ok(a,b)||Math.min(a.L,b.L)<60)continue;const r=Math.abs(a.L-b.L)/Math.max(a.L,b.L);if(r<0.035)cand.push({a,b,r:r+dist(a,b)/3000});}
   cand.sort((x,y)=>x.r-y.r);
   for(const c of cand){if(!free(c.a)||!free(c.b))continue;used.add(sid(c.a));used.add(sid(c.b));out.push({A:[sid(c.a)],B:[sid(c.b)]});}
+  // ④ 넥립 ↔ 앞·뒤 목둘레 (몸판 위쪽 가운데의 남은 변), 넥립 양끝은 맞붙임
+  {const nid=[...V.segs.keys()].find(k=>V.roles[k]==='neck');if(nid){const necks=[];
+    for(const [pid,o] of V.segs){if(!'FB'.includes(kind(V.roles[pid]||'none')))continue;const bb=bbox(o.P),w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;
+      for(const g of o.segs){if(!free(g))continue;const mx=g.pts.reduce((t,q)=>t+q[0],0)/g.pts.length;if(g.pts.every(q=>q[1]<bb[1]+h*0.28)&&Math.abs(mx-cx)<w*0.2)necks.push(g);}}
+    const o=V.segs.get(nid),srt=o.segs.slice().sort((a,b)=>b.L-a.L);const my=g=>g.pts.reduce((t,q)=>t+q[1],0)/g.pts.length;
+    const lo=srt.length>=2&&Math.abs(srt[0].L-srt[1].L)<srt[0].L*0.15?(my(srt[0])>my(srt[1])?srt[0]:srt[1]):srt[0];
+    if(lo&&necks.length){out.push({A:[sid(lo)],B:necks.map(sid)});used.add(sid(lo));necks.forEach(g=>used.add(sid(g)));
+      const en=o.segs.slice().sort((a,b)=>a.L-b.L).slice(0,2);if(en.length===2&&en[1].L<120&&!en.includes(lo)){out.push({A:[sid(en[0])],B:[sid(en[1])]});}}}}
   return out;}
 // ── 2D 봉제 편집 화면
 function segById(id){const [pid,k]=id.split(':');const o=V.segs.get(pid);return o&&o.segs[+k];}
@@ -3367,11 +3377,16 @@ function meshPiece(P,h){const pts=[];const bIdx=[];// 외곽: 간격 h로 다시
 // 외곽 다각형의 꼭짓점 인덱스 → 외곽 길이 위치
 function sAt(M,P,q){let best=0,bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];const dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));const d=Math.hypot(a[0]+t*dx-q[0],a[1]+t*dy-q[1]);if(d<bd){bd=d;best=M.cum[i]+t*(M.cum[i+1]-M.cum[i]);}}return best;}
 // ── 마네킹 (mm, y 위)
-const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:36,armLen:660,armAng:40};
+const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:33,armLen:660,armAng:40};
 // 사람 형태 몸(계산용): 높이별 몸통 단면(타원) + 경사진 어깨 캡슐 + 목 + 팔 캡슐
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
+// 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
+const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,a:[55,1475],b:[198,1405]},rx:175,armR:33},
+  F:{torso:[[700,168,124],[930,182,134],[1000,170,124],[1085,128,96],[1160,134,102],[1240,156,126],[1300,158,118],[1380,148,98],[1450,104,72]],shc:{r:54,a:[52,1468],b:[182,1404]},rx:160,armR:29}};
+function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
 const SHC={r:62,a:[55,1475],b:[198,1405]};
+try{const t=localStorage.getItem('ps3dBody');if(t==='F')setTimeout(()=>setBodyType('F'),0);}catch(e){}
 function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}
 function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
   const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w);if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;return true;}return false;}
@@ -3444,12 +3459,15 @@ function bandPos(q,bb,pid){const w=bb[2]-bb[0],h=bb[3]-bb[1],long=w>=h;const o=V
   // 허리밴드가 2장(반쪽)이면 각각 몸 한쪽 반(앞 가운데 → 옆 → 뒤 가운데)
   const bands=[...V.segs.keys()].filter(k=>V.roles[k]==='band');const a=bands.length>=2?(bands.indexOf(pid)===0?1:-1)*u*Math.PI:u*2*Math.PI;
   return [(T[0]+24)*Math.sin(a),1100+v,(T[1]+24)*Math.cos(a)];}
+// 넥립: 목둘레에 고리로 (아랫변이 목선, 뒤 가운데에서 양끝이 만남)
+function neckPos(q,bb){const w=bb[2]-bb[0],h=bb[3]-bb[1],long=w>=h;const L=long?w:h;const u=long?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=long?(bb[3]-q[1]):(q[0]-bb[0]);const R=Math.max(66,L/(2*Math.PI));const a=Math.PI+u*2*Math.PI;
+  return [R*1.08*Math.sin(a),BODY.sh+40+v*0.9,R*Math.cos(a)];}
 // 겹쳐 입는 스커트: 바지 위에 한 겹 더 (허리에서 시작, 엉덩이 둘레 + 여유로 감음). 같은 역할이 2장이면 반쪽씩
 function skirtPos(role,q,bb,P,pid){const isF=role==='skirtF',w=bb[2]-bb[0];const same=[...V.segs.keys()].filter(k=>V.roles[k]===role);const half=same.length>=2;
   const Y=1100-(q[1]-bb[1]);const T=torsoAt(Math.max(Y,960))||[180,128];const rx=T[0]+40,rz=T[1]+40;let a;
   if(!half){const u=(q[0]-bb[0])/w;a=(u-0.5)*Math.PI;}else{const st=straightSide(P,bb);const t=st==='L'?(q[0]-bb[0])/w:(bb[2]-q[0])/w;const sg=same.indexOf(pid)===0?1:-1;a=sg*t*Math.PI/2;}
   if(!isF)a=Math.PI-a;return [rx*Math.sin(a),Y,rz*Math.cos(a)];}
-function bodyPos(role,q,bb,st,flip,tp,P,pid){if(role==='yoke'&&pid)return yokePos(q,bb,pid);if(role&&role.startsWith('skirt')&&P)return skirtPos(role,q,bb,P,pid);if(role&&role.startsWith('pants')&&P)return pantsPos(role,q,bb,P);if(role==='band')return bandPos(q,bb,pid);let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
+function bodyPos(role,q,bb,st,flip,tp,P,pid){if(role==='yoke'&&pid)return yokePos(q,bb,pid);if(role&&role.startsWith('skirt')&&P)return skirtPos(role,q,bb,P,pid);if(role&&role.startsWith('pants')&&P)return pantsPos(role,q,bb,P);if(role==='band')return bandPos(q,bb,pid);if(role==='neck')return neckPos(q,bb);let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
     const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+95-(q[1]-bb[1]),R*Math.cos(ang)];}
   else r=place3D(role,q,bb,flip);
   // 어깨: 앞·뒤판 윗부분을 어깨 위로 접어 넘김 (처음부터 어깨선끼리 가깝게)
@@ -3575,7 +3593,7 @@ function loadThree(){if(window.THREE)return Promise.resolve();return new Promise
 async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(100,25.4*2048/Math.max(W,H)));
   await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,true);}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
   const t=new THREE.CanvasTexture(c);t.anisotropy=4;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
-function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xd9d4cc,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
+function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xb9b4ac,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
   const seg=40,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=25)ys.push(y);const pos=[],idx=[];
   for(const y of ys){const T=torsoAt(y);for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;pos.push(T[0]*Math.sin(a),y,T[1]*Math.cos(a));}}
   for(let r=0;r<ys.length-1;r++)for(let i=0;i<seg;i++){const a=r*(seg+1)+i,b=a+seg+1;idx.push(a,b,a+1,a+1,b,b+1);}
@@ -3589,7 +3607,7 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
   return grp;}
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
-  if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0x2a2a2a);
+  if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
     T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x777777,1.25));const dl=new THREE.DirectionalLight(0xffffff,1.0);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.6);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
@@ -3627,7 +3645,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <select id="v3dBodyType"><option value="M">남자</option><option value="F">여자</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -3681,6 +3699,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dSew').onclick=()=>{if(!V.seams.length)V.seams=autoSeams();draw2D();start3D().catch(e=>msg(e.message));};
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
+  {const bt=$$('v3dBodyType');bt.value=V.bodyType||'M';bt.onchange=e=>{setBodyType(e.target.value);const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
 function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}

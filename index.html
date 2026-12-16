@@ -3115,21 +3115,27 @@ window.V3D=V;V._dbgRestart=n=>{V.sim=buildSimBest();for(let i=0;i<n;i++)step(V.s
 const $$=id=>document.getElementById(id);
 // ── 피스 외곽선 정리: 재단선(shape0)을 반시계 방향으로, 노치 가시·짧은 꺾임 제거
 // 봉제선(완성선): 재단선 안쪽에 시접만큼 들어와 있는 닫힌 선. 있으면 3D는 이 선으로 꿰매고 시접은 안으로 접힌 것으로 봄(겉에서 안 보임)
-function stitchOf(b){if(b._stitch!==undefined)return b._stitch;b._stitch=null;const P=b.shape0;let per=0;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];per+=Math.hypot(c[0]-a[0],c[1]-a[1]);}
+function stitchOf(b){const dsel=saMM();if(b._stitch!==undefined&&b._stitchD===dsel)return b._stitch;b._stitch=null;b._stitchD=dsel;const P=b.shape0;let per=0;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];per+=Math.hypot(c[0]-a[0],c[1]-a[1]);}
   const dseg=q=>{let bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];const dx=c[0]-a[0],dy=c[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));bd=Math.min(bd,Math.hypot(a[0]+dx*t-q[0],a[1]+dy*t-q[1]));}return bd;};
-  let best=null;for(const l of b.lines||[]){if(l.length<8)continue;let L=0;for(let i=1;i<l.length;i++)L+=Math.hypot(l[i][0]-l[i-1][0],l[i][1]-l[i-1][1]);if(L<per*0.55||L>per*0.995)continue;
+  let best=null;if(dsel>0&&saChoice()!=='auto')best=null;else for(const l of b.lines||[]){if(l.length<8)continue;let L=0;for(let i=1;i<l.length;i++)L+=Math.hypot(l[i][0]-l[i-1][0],l[i][1]-l[i-1][1]);if(L<per*0.55||L>per*0.995)continue;
     if(Math.hypot(l[0][0]-l[l.length-1][0],l[0][1]-l[l.length-1][1])>30)continue;if(!inPoly(l[Math.floor(l.length/2)],P))continue;
     const ds=[];for(let i=0;i<l.length;i+=Math.max(1,Math.floor(l.length/200)))ds.push(dseg(l[i]));ds.sort((x,y)=>x-y);const med=ds[ds.length>>1];
     if(ds[0]<1||med<3||med>30||ds[ds.length-1]>90)continue;if(!best||L>best.L)best={l,L};}
   if(best){const l=best.l.slice();if(Math.hypot(l[0][0]-l[l.length-1][0],l[0][1]-l[l.length-1][1])<0.5)l.pop();b._stitch=l;return b._stitch;}
   // 닫힌 완성선이 없으면: 외곽과 나란히 일정 간격(5~15mm)으로 그어진 선들로 시접 폭을 추정(옷 전체 피스에서)해 그만큼 안쪽으로 줄임
-  const d=seamAllow();if(d){
+  const d=dsel;if(d){
     // 5mm 간격으로 다시 나눈 외곽을 안쪽 법선 방향으로 d만큼
     const Q=[];for(let i=0;i<P.length;i++){const a2=P[i],c=P[(i+1)%P.length];const L=Math.hypot(c[0]-a2[0],c[1]-a2[1]);const n=Math.max(1,Math.ceil(L/5));for(let k=0;k<n;k++)Q.push([a2[0]+(c[0]-a2[0])*k/n,a2[1]+(c[1]-a2[1])*k/n]);}
     let sa=0;for(let i=0;i<Q.length;i++){const u=Q[i],v=Q[(i+1)%Q.length];sa+=u[0]*v[1]-v[0]*u[1];}const ar=sa>0?1:-1;const out=[];for(let i=0;i<Q.length;i++){const a2=Q[(i-2+Q.length)%Q.length],c=Q[(i+2)%Q.length];let tx=c[0]-a2[0],ty=c[1]-a2[1];const tl2=Math.hypot(tx,ty)||1;tx/=tl2;ty/=tl2;
       const nx=-ty*ar,ny=tx*ar;const q=[Q[i][0]+nx*d,Q[i][1]+ny*d];if(inPoly(q,P)&&dseg(q)>d*0.6)out.push(q);}
     if(out.length>20)b._stitch=out;}
   return b._stitch;}
+// 3D 시접: 'auto'(파일의 완성선/추정) · '0'(외곽선이 완성선) · 숫자 mm
+function updSAinfo(){const e=$$('v3dSA');if(!e)return;const c=saChoice(),d=saMM();const o=e.querySelector('option[value=auto]');if(o)o.textContent='자동('+(d?d.toFixed(0)+'mm':'없음')+')';e.value=c;}
+function saChoice(){return (S.v3d&&S.v3d.sa!=null)?String(S.v3d.sa):'auto';}
+function saMM(){const c=saChoice();if(c!=='auto')return +c||0;const e=seamAllow();if(e)return e;return hasHemFold()?10:0;}
+// 밑단 접는 선(외곽 아래쪽과 나란히 15~45mm 안쪽의 가로선)이 있으면 외곽선이 재단선(시접 포함)인 패턴
+function hasHemFold(){if(S._hfKey===S.bases)return S._hf;S._hfKey=S.bases;let n=0;for(const b of S.bases){const P=b.shape0;if(!P)continue;const bb=bbox(P);for(const l of b.lines||[]){const lb=bbox(l);if(lb[2]-lb[0]>b.w*0.6&&lb[3]-lb[1]<6&&bb[3]-lb[3]>12&&bb[3]-lb[1]<48)n++;}}return S._hf=n>=2;}
 function seamAllow(){if(S._saKey===S.bases)return S._sa;S._saKey=S.bases;S._sa=0;const meds=[];
   for(const b of S.bases){const P=b.shape0;const dseg=q=>{let bd=1e9;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];const dx=c[0]-a[0],dy=c[1]-a[1],l2=dx*dx+dy*dy||1;let t=((q[0]-a[0])*dx+(q[1]-a[1])*dy)/l2;t=Math.max(0,Math.min(1,t));bd=Math.min(bd,Math.hypot(a[0]+dx*t-q[0],a[1]+dy*t-q[1]));}return bd;};
     for(const l of b.lines||[]){let L=0;for(let i=1;i<l.length;i++)L+=Math.hypot(l[i][0]-l[i-1][0],l[i][1]-l[i-1][1]);if(L<80)continue;
@@ -3179,7 +3185,7 @@ function segmentsOf(p){const P=outline(p);const cutPts=[];
   for(const j of (((S.v3d&&S.v3d.joins)||{})[p.id]||[])){for(const q of [...corner])if(Math.hypot(q[0]-j[0],q[1]-j[1])<4)corner.delete(q);}
   let idx=[];P.forEach((q,i)=>{if(corner.has(q))idx.push(i);});
   // 너무 가까운 나눔점은 하나로
-  idx=idx.filter((v,k)=>{if(!k)return true;const q=P[v],r=P[idx[k-1]];return Math.hypot(q[0]-r[0],q[1]-r[1])>20;});
+  const mg=Math.min(_bb[2]-_bb[0],_bb[3]-_bb[1])<60?8:20;idx=idx.filter((v,k)=>{if(!k)return true;const q=P[v],r=P[idx[k-1]];return Math.hypot(q[0]-r[0],q[1]-r[1])>mg;});
   if(idx.length<2){idx=[0,Math.floor(n/2)];}
   const segs=[];for(let k=0;k<idx.length;k++){const a=idx[k],b=idx[(k+1)%idx.length];const pts=[];let i=a;for(let guard=0;guard<=n;guard++){pts.push(P[i]);if(i===b&&guard>0)break;i=(i+1)%n;}
     for(const part of (tall?[pts]:splitTail(pts))){let L=0;for(let j=1;j<part.length;j++)L+=Math.hypot(part[j][0]-part[j-1][0],part[j][1]-part[j-1][1]);if(L<12)continue;segs.push({pid:p.id,k:segs.length,pts:part,L});}}
@@ -3305,7 +3311,7 @@ function autoSeams(){try{fixArmholes();}catch(e){console.warn(e);}const segs=[];
     const body=segs.filter(t=>free(t)&&'FB'.includes(kind(roleOf(t))));for(let i=0;i<body.length;i++)for(let j=i+1;j<body.length;j++){const a=body[i],b=body[j];if(a.pid===b.pid||kind(roleOf(a))===kind(roleOf(b)))continue;const ma=mid.get(sid(a)),mb=mid.get(sid(b));if(Math.abs(ma[0])<90||Math.abs(mb[0])<90||ma[0]*mb[0]<0)continue;/* 진동은 몸 옆쪽, 앞·뒤 같은 쪽 (목둘레 제외) */const r0=Math.abs(a.L+b.L-s.L)/s.L;const r=r0+dist(a,b)/3000;if(r0<0.12&&(!best||r<best.r))best={a,b,r};}
     if(best){used.add(sid(s));used.add(sid(best.a));used.add(sid(best.b));out.push({A:[sid(s)],B:[sid(best.a),sid(best.b)]});}}
   // ③ 1:1 앞판↔뒤판 (어깨·옆선), 반쪽 뒤판끼리
-  const cand=[];for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const a=segs[i],b=segs[j];if(!free(a)||!free(b)||!ok(a,b)||Math.min(a.L,b.L)<60)continue;const r=Math.abs(a.L-b.L)/Math.max(a.L,b.L);if(r<0.035)cand.push({a,b,r:r+dist(a,b)/3000});}
+  const cand=[];for(let i=0;i<segs.length;i++)for(let j=i+1;j<segs.length;j++){const a=segs[i],b=segs[j];if(!free(a)||!free(b)||!ok(a,b)||Math.min(a.L,b.L)<60)continue;const r=Math.abs(a.L-b.L)/Math.max(a.L,b.L);const tol=Math.max(0.035,Math.min(0.15,2.2*saMM()/Math.max(a.L,b.L)));if(r<tol)cand.push({a,b,r:r+dist(a,b)/3000});}
   cand.sort((x,y)=>x.r-y.r);
   for(const c of cand){if(!free(c.a)||!free(c.b))continue;used.add(sid(c.a));used.add(sid(c.b));out.push({A:[sid(c.a)],B:[sid(c.b)]});}
   // ④ 넥립 ↔ 앞·뒤 목둘레 (몸판 위쪽 가운데의 남은 변), 넥립 양끝은 맞붙임
@@ -3615,8 +3621,8 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
   return grp;}
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
-  if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
-    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x777777,1.25));const dl=new THREE.DirectionalLight(0xffffff,1.0);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.6);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
+  if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});if('outputColorSpace' in T.r)T.r.outputColorSpace='srgb';else T.r.outputEncoding=THREE.sRGBEncoding;T.r.toneMapping=THREE.NoToneMapping;T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
+    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68));const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
     el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;if(drag[2]===2||e.shiftKey){T.orb.tgt[1]+=dy*2;}else{T.orb.th-=dx*0.008;T.orb.ph=Math.max(-1.2,Math.min(1.2,T.orb.ph+dy*0.006));}});
@@ -3653,7 +3659,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -3707,6 +3713,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dSew').onclick=()=>{if(!V.seams.length)V.seams=autoSeams();draw2D();start3D().catch(e=>msg(e.message));};
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
+  {const sa=$$('v3dSA');sa.value=saChoice();sa.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.sa=sa.value==='auto'?null:+sa.value;V.segs=allSegs();V.seams=autoSeams();save();draw2D();updSAinfo();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   {const mark=()=>{for(const id of ['v3dBodyM','v3dBodyF']){const b=$$(id);const on=b.dataset.bt===(V.bodyType||'M');b.style.background=on?'#ff2bd6':'';b.style.color=on?'#fff':'';}};mark();for(const id of ['v3dBodyM','v3dBodyF'])$$(id).onclick=e=>{setBodyType(e.currentTarget.dataset.bt);mark();const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
@@ -3716,7 +3723,7 @@ function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()]
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}
 V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();if(!S.v3d||S.v3d.v!==2)S.v3d={v:2,cuts:{}};V.segs=allSegs();const sv=S.v3d||{};
   const g=guessRoles();V.roles={};for(const pid of V.segs.keys())V.roles[pid]=(sv.roles&&sv.roles[pid])||g[pid]||'none';
-  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();
+  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();try{updSAinfo();}catch(e){}
   requestAnimationFrame(()=>{V.fit();if(!V.seams.length){V.seams=autoSeams();save();draw2D();}loop();});};
 // 메뉴
 const dd=[...document.querySelectorAll('#menubar .mi')].find(m=>m.querySelector('.mt')&&m.querySelector('.mt').textContent==='보기');

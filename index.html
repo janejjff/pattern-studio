@@ -3381,11 +3381,13 @@ const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:33,armLen:660,armAng:40
 // 사람 형태 몸(계산용): 높이별 몸통 단면(타원) + 경사진 어깨 캡슐 + 목 + 팔 캡슐
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 // 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
-const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,a:[55,1475],b:[198,1405]},rx:175,armR:33},
-  F:{torso:[[700,168,124],[930,182,134],[1000,170,124],[1085,128,96],[1160,134,102],[1240,156,126],[1300,158,118],[1380,148,98],[1450,104,72]],shc:{r:54,a:[52,1468],b:[182,1404]},rx:160,armR:29}};
-function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
+const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,r2:42,a:[55,1475],b:[190,1408]},rx:175,armR:33,bust:null},
+  F:{torso:[[700,168,124],[930,182,134],[1000,170,124],[1085,128,96],[1160,134,102],[1240,156,126],[1300,158,118],[1380,148,98],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1235,x:86,r:62,out:28}}};
+function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
-const SHC={r:62,a:[55,1475],b:[198,1405]};
+const SHC={r:62,r2:42,a:[55,1475],b:[190,1408]};
+// 가슴(여자 바디): 앞쪽으로 둥글게
+function bustC(side){const B=BODY.bust;if(!B)return null;const T=torsoAt(B.y)||[156,126];return [side*B.x,B.y,T[1]-B.r+B.out];}
 try{const t=localStorage.getItem('ps3dBody');if(t==='F')setTimeout(()=>setBodyType('F'),0);}catch(e){}
 function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}
 function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
@@ -3398,7 +3400,8 @@ function legPush(p,side,r0,r1){const a=[side*LEG.x0,LEG.y0,0],b=[side*LEG.x1,LEG
 function collide(p,extra){const th=7+(extra||0);let hit=false;
   for(const side of [-1,1])if(legPush(p,side,LEG.r0+th,LEG.r1+th))hit=true;
   const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;hit=true;}}
-  for(const side of [-1,1]){const [a,b]=shSeg(side);if(capPush(p,a,b,SHC.r+th))hit=true;}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);if(taperPush(p,a,b,SHC.r+th,SHC.r2+th))hit=true;}
+  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side);const w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w),r=BODY.bust.r+th;if(d<r&&d>1e-6&&w[2]>-20){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;hit=true;}}
   if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;hit=true;}}
   // 팔: 위팔 굵기 → 손목으로 갈수록 가늘게 (슬림 소매도 팔을 감쌀 수 있게)
   for(const side of [-1,1]){const A=armAxis(side);if(taperPush(p,A.s0,A.e,BODY.armR+th-4,BODY.armR*0.45+th-4))hit=true;}return hit;}
@@ -3406,7 +3409,8 @@ function taperPush(p,a,b,r0,r1){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0
   const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,a[2]+ab[2]*t],w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w),r=r0+(r1-r0)*t;if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;return true;}return false;}
 // 몸 표면의 앞뒤 두께(z) — 처음 배치 때 윗부분을 몸에 붙여 놓는 데 씀
 function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2));
-  for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);if(d<SHC.r)z=Math.max(z,Math.sqrt(SHC.r**2-d*d));}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);const rr=SHC.r+(SHC.r2-SHC.r)*t;if(d<rr)z=Math.max(z,Math.sqrt(rr**2-d*d));}
+  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side),dd=Math.hypot(x-c[0],y-c[1]);if(dd<BODY.bust.r)z=Math.max(z,c[2]+Math.sqrt(BODY.bust.r**2-dd*dd));}
   if(y>1420&&y<BODY.neck&&Math.abs(x)<58)z=Math.max(z,Math.sqrt(58*58-x*x));return z;}
 function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+95;
   const wrap=(R,ang0,dir,xx,yy)=>{const a=ang0+dir*xx/R;return [R*Math.sin(a),yy,R*Math.cos(a)];};
@@ -3601,7 +3605,10 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));
   const cap=(a,b,r)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,L,8,20),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);};
-  for(const side of [-1,1]){const [a,b]=shSeg(side);cap(a,b,SHC.r);const A=armAxis(side);const L=Math.hypot(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]);const am=new THREE.Mesh(new THREE.CylinderGeometry(BODY.armR-4,BODY.armR*0.45-4,L,20),mat);am.position.set((A.s0[0]+A.e[0])/2,(A.s0[1]+A.e[1])/2,(A.s0[2]+A.e[2])/2);am.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),new THREE.Vector3(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]).normalize());grp.add(am);}
+  const tcap=(a,b,r0,r1)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,L,24),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);
+    for(const [c,r] of [[a,r0],[b,r1]]){const sp=new THREE.Mesh(new THREE.SphereGeometry(r,20,14),mat);sp.position.set(...c);grp.add(sp);}};
+  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side);const sp=new THREE.Mesh(new THREE.SphereGeometry(BODY.bust.r,28,20),mat);sp.position.set(...c);grp.add(sp);}
+  for(const side of [-1,1]){const [a,b]=shSeg(side);tcap(a,b,SHC.r,SHC.r2);const A=armAxis(side);const L=Math.hypot(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]);const am=new THREE.Mesh(new THREE.CylinderGeometry(BODY.armR-4,BODY.armR*0.45-4,L,20),mat);am.position.set((A.s0[0]+A.e[0])/2,(A.s0[1]+A.e[1])/2,(A.s0[2]+A.e[2])/2);am.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),new THREE.Vector3(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]).normalize());grp.add(am);}
   for(const side of [-1,1]){const L=Math.hypot(LEG.x1-LEG.x0,LEG.y1-LEG.y0);const lg=new THREE.Mesh(new THREE.CylinderGeometry(LEG.r0,LEG.r1,L,24),mat);lg.position.set(side*(LEG.x0+LEG.x1)/2,(LEG.y0+LEG.y1)/2,0);grp.add(lg);}
   const nk=new THREE.Mesh(new THREE.CylinderGeometry(52,58,200,24),mat);nk.position.y=1520;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+110;grp.add(hd);
   return grp;}
@@ -3645,7 +3652,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <select id="v3dBodyType"><option value="M">남자</option><option value="F">여자</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -3699,7 +3706,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dSew').onclick=()=>{if(!V.seams.length)V.seams=autoSeams();draw2D();start3D().catch(e=>msg(e.message));};
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
-  {const bt=$$('v3dBodyType');bt.value=V.bodyType||'M';bt.onchange=e=>{setBodyType(e.target.value);const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
+  {const mark=()=>{for(const id of ['v3dBodyM','v3dBodyF']){const b=$$(id);const on=b.dataset.bt===(V.bodyType||'M');b.style.background=on?'#ff2bd6':'';b.style.color=on?'#fff':'';}};mark();for(const id of ['v3dBodyM','v3dBodyF'])$$(id).onclick=e=>{setBodyType(e.currentTarget.dataset.bt);mark();const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
 function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}

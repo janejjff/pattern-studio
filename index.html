@@ -3382,12 +3382,12 @@ const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:33,armLen:660,armAng:40
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 // 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
 const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,r2:42,a:[55,1475],b:[190,1408]},rx:175,armR:33,bust:null},
-  F:{torso:[[700,168,124],[930,182,134],[1000,170,124],[1085,128,96],[1160,134,102],[1240,156,126],[1300,158,118],[1380,148,98],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1235,x:86,r:62,out:28}}};
+  F:{torso:[[700,160,120],[950,178,130],[1030,160,120],[1110,122,92],[1180,136,98],[1260,156,108],[1330,156,102],[1390,146,94],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1280,x:82,sx:48,sy:56,out:50}}};
 function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
 const SHC={r:62,r2:42,a:[55,1475],b:[190,1408]};
 // 가슴(여자 바디): 앞쪽으로 둥글게
-function bustC(side){const B=BODY.bust;if(!B)return null;const T=torsoAt(B.y)||[156,126];return [side*B.x,B.y,T[1]-B.r+B.out];}
+function bustZ(x,y){const B=BODY.bust;if(!B)return 0;const gy=Math.exp(-((y-B.y)**2)/(2*B.sy*B.sy)*(y<B.y?0.55:1));let g=0;for(const sd of [-1,1])g=Math.max(g,Math.exp(-((x-sd*B.x)**2)/(2*B.sx*B.sx)));return B.out*gy*g;}
 try{const t=localStorage.getItem('ps3dBody');if(t==='F')setTimeout(()=>setBodyType('F'),0);}catch(e){}
 function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}
 function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+ab[1]**2+ab[2]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1]+(p[2]-a[2])*ab[2])/L2;t=Math.max(0,Math.min(1,t));
@@ -3401,7 +3401,7 @@ function collide(p,extra){const th=7+(extra||0);let hit=false;
   for(const side of [-1,1])if(legPush(p,side,LEG.r0+th,LEG.r1+th))hit=true;
   const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;hit=true;}}
   for(const side of [-1,1]){const [a,b]=shSeg(side);if(taperPush(p,a,b,SHC.r+th,SHC.r2+th))hit=true;}
-  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side);const w=[p[0]-c[0],p[1]-c[1],p[2]-c[2]],d=Math.hypot(...w),r=BODY.bust.r+th;if(d<r&&d>1e-6&&w[2]>-20){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=c[2]+w[2]*r/d;hit=true;}}
+  if(BODY.bust&&p[2]>0){const T2=torsoAt(p[1]);if(T2&&Math.abs(p[0])<T2[0]){const zs=T2[1]*Math.sqrt(Math.max(0,1-(p[0]/T2[0])**2))+bustZ(p[0],p[1])+th;if(p[2]<zs&&p[2]>zs-80){p[2]=zs;hit=true;}}}
   if(p[1]>1420&&p[1]<BODY.neck+60){const r=58+th,d=Math.hypot(p[0],p[2]);if(d<r&&d>1e-6){p[0]*=r/d;p[2]*=r/d;hit=true;}}
   // 팔: 위팔 굵기 → 손목으로 갈수록 가늘게 (슬림 소매도 팔을 감쌀 수 있게)
   for(const side of [-1,1]){const A=armAxis(side);if(taperPush(p,A.s0,A.e,BODY.armR+th-4,BODY.armR*0.45+th-4))hit=true;}return hit;}
@@ -3410,7 +3410,7 @@ function taperPush(p,a,b,r0,r1){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0
 // 몸 표면의 앞뒤 두께(z) — 처음 배치 때 윗부분을 몸에 붙여 놓는 데 씀
 function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2));
   for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);const rr=SHC.r+(SHC.r2-SHC.r)*t;if(d<rr)z=Math.max(z,Math.sqrt(rr**2-d*d));}
-  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side),dd=Math.hypot(x-c[0],y-c[1]);if(dd<BODY.bust.r)z=Math.max(z,c[2]+Math.sqrt(BODY.bust.r**2-dd*dd));}
+  if(BODY.bust&&T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2)+bustZ(x,y));
   if(y>1420&&y<BODY.neck&&Math.abs(x)<58)z=Math.max(z,Math.sqrt(58*58-x*x));return z;}
 function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+95;
   const wrap=(R,ang0,dir,xx,yy)=>{const a=ang0+dir*xx/R;return [R*Math.sin(a),yy,R*Math.cos(a)];};
@@ -3464,6 +3464,8 @@ function bandPos(q,bb,pid){const w=bb[2]-bb[0],h=bb[3]-bb[1],long=w>=h;const o=V
   const bands=[...V.segs.keys()].filter(k=>V.roles[k]==='band');const a=bands.length>=2?(bands.indexOf(pid)===0?1:-1)*u*Math.PI:u*2*Math.PI;
   return [(T[0]+24)*Math.sin(a),1100+v,(T[1]+24)*Math.cos(a)];}
 // 넥립: 목둘레에 고리로 (아랫변이 목선, 뒤 가운데에서 양끝이 만남)
+// 넥립은 가운데 선에서 반 접힘 → 아래 반쪽(목선에 달리는 쪽)만 띠로
+function clipYlow(P,ym){const o=[];for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length],ia=a[1]>=ym,ic=c[1]>=ym;if(ia)o.push(a.slice());if(ia!==ic){const t=(ym-a[1])/(c[1]-a[1]);o.push([a[0]+(c[0]-a[0])*t,ym]);}}return o;}
 function neckPos(q,bb){const w=bb[2]-bb[0],h=bb[3]-bb[1],long=w>=h;const L=long?w:h;const u=long?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=long?(bb[3]-q[1]):(q[0]-bb[0]);const R=Math.max(66,L/(2*Math.PI));const a=Math.PI+u*2*Math.PI;
   return [R*1.08*Math.sin(a),BODY.sh+40+v*0.9,R*Math.cos(a)];}
 // 겹쳐 입는 스커트: 바지 위에 한 겹 더 (허리에서 시작, 엉덩이 둘레 + 여유로 감음). 같은 역할이 2장이면 반쪽씩
@@ -3488,7 +3490,7 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;con
   V.mode=Object.values(V.roles).some(r=>r.startsWith('pants')||r.startsWith('skirt'))?'pants':'top';
   // 봉제가 하나도 없는 피스는 3D에 넣지 않음 (붙을 데가 없어 떨어짐) — 주머니는 '주머니(올리기)'로
   const sewn=new Set();for(const sm of V.seams)for(const id of sm.A.concat(sm.B))sewn.add(id.split(':')[0]);V.unsewn=[];
-  for(const [pid,o] of V.segs){let role=V.roles[pid]||'none';if(role==='none'||role==='patch')continue;if(V.seams.length&&!sewn.has(pid)){V.unsewn.push(pid);continue;}const p=S.pieces.find(q=>q.id===pid);const P=o.P,bb=bbox(P);const M=meshPiece(P,h);
+  for(const [pid,o] of V.segs){let role=V.roles[pid]||'none';if(role==='none'||role==='patch')continue;if(V.seams.length&&!sewn.has(pid)){V.unsewn.push(pid);continue;}const p=S.pieces.find(q=>q.id===pid);let P=o.P;if(role==='neck'){const b0=bbox(P),ym=(b0[1]+b0[3])/2;const C=clipYlow(P,ym);if(C.length>=3)P=C;}const bb=bbox(P);const M=meshPiece(P,h);
     const st=straightSide(P,bb);if(role.startsWith('sleeve')){const sx=sleeveSide(pid);if(sx)role=sx>0?'sleeveR':'sleeveL';}
     const off=X.length/3;const uv=[];const fb=bbox(faceArt(p));
     const tp=topProf(P,bb);for(const q of M.pts){let pos=bodyPos(role,q,bb,st,flips[pid],tp,P,pid)||[q[0],BODY.sh-(q[1]-bb[1]),400];const T=xf[pid];if(T)pos=applyXf(T,pos);X.push(...pos);
@@ -3598,8 +3600,8 @@ async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=f
   await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,true);}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
   const t=new THREE.CanvasTexture(c);t.anisotropy=4;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
 function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xb9b4ac,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
-  const seg=40,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=25)ys.push(y);const pos=[],idx=[];
-  for(const y of ys){const T=torsoAt(y);for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;pos.push(T[0]*Math.sin(a),y,T[1]*Math.cos(a));}}
+  const seg=72,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=12)ys.push(y);const pos=[],idx=[];
+  for(const y of ys){const T=torsoAt(y);for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;const x=T[0]*Math.sin(a),z=T[1]*Math.cos(a);pos.push(x,y,z>0?z+bustZ(x,y):z);}}
   for(let r=0;r<ys.length-1;r++)for(let i=0;i<seg;i++){const a=r*(seg+1)+i,b=a+seg+1;idx.push(a,b,a+1,a+1,b,b+1);}
   const ci=pos.length/3;const yt=ys[ys.length-1];pos.push(0,yt,0);for(let i=0;i<seg;i++){const a=(ys.length-1)*(seg+1)+i;idx.push(a,ci,a+1);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));
@@ -3607,7 +3609,6 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
     m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);};
   const tcap=(a,b,r0,r1)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2]);const m=new THREE.Mesh(new THREE.CylinderGeometry(r1,r0,L,24),mat);m.position.set((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),new THREE.Vector3(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize());grp.add(m);
     for(const [c,r] of [[a,r0],[b,r1]]){const sp=new THREE.Mesh(new THREE.SphereGeometry(r,20,14),mat);sp.position.set(...c);grp.add(sp);}};
-  if(BODY.bust)for(const side of [-1,1]){const c=bustC(side);const sp=new THREE.Mesh(new THREE.SphereGeometry(BODY.bust.r,28,20),mat);sp.position.set(...c);grp.add(sp);}
   for(const side of [-1,1]){const [a,b]=shSeg(side);tcap(a,b,SHC.r,SHC.r2);const A=armAxis(side);const L=Math.hypot(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]);const am=new THREE.Mesh(new THREE.CylinderGeometry(BODY.armR-4,BODY.armR*0.45-4,L,20),mat);am.position.set((A.s0[0]+A.e[0])/2,(A.s0[1]+A.e[1])/2,(A.s0[2]+A.e[2])/2);am.quaternion.setFromUnitVectors(new THREE.Vector3(0,-1,0),new THREE.Vector3(A.e[0]-A.s0[0],A.e[1]-A.s0[1],A.e[2]-A.s0[2]).normalize());grp.add(am);}
   for(const side of [-1,1]){const L=Math.hypot(LEG.x1-LEG.x0,LEG.y1-LEG.y0);const lg=new THREE.Mesh(new THREE.CylinderGeometry(LEG.r0,LEG.r1,L,24),mat);lg.position.set(side*(LEG.x0+LEG.x1)/2,(LEG.y0+LEG.y1)/2,0);grp.add(lg);}
   const nk=new THREE.Mesh(new THREE.CylinderGeometry(52,58,200,24),mat);nk.position.y=1520;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+110;grp.add(hd);

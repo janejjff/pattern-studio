@@ -3712,6 +3712,8 @@ async function start3D(){const box=$$('v3dView');await loadThree();if(!window.MA
   if(T.cloth){for(const m of T.cloth)T.scene.remove(m);}T.cloth=[];
   V.sim=buildSimBest();if(!V.sim.pieces.length){msg('3D에 올릴 피스가 없어요 — 역할을 지정하세요');return;}
   if(T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);try{setBodyMode(V.bodyMode||'ghost');}catch(e){}}
+  // 옷 전체(바지는 밑단까지)가 화면에 다 들어오게 카메라 맞춤
+  {const X=V.sim.X;let y0=1e9,y1=-1e9;for(let i=1;i<X.length;i+=3){if(X[i]<y0)y0=X[i];if(X[i]>y1)y1=X[i];}if(y1>y0){const H=Math.max(600,y1-y0+120);T.orb.tgt=[0,(y0+y1)/2-30,0];T.orb.r=Math.max(1400,H*1.95);}}
   for(const pc of V.sim.pieces){const geo=new THREE.BufferGeometry();const pos=new Float32Array(pc.n*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(pc.uv),2));
     const idx=[];for(const t of pc.tris)idx.push(t[0]-pc.off,t[2]-pc.off,t[1]-pc.off);geo.setIndex(idx);
     let tex=V.tex.get(pc.p.id);if(!tex){tex=await pieceTexture(pc.p);V.tex.set(pc.p.id,tex);}

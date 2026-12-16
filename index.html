@@ -3382,7 +3382,7 @@ const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:33,armLen:660,armAng:40
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 // 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
 const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,r2:42,a:[55,1475],b:[190,1408]},rx:175,armR:33,bust:null},
-  F:{torso:[[700,160,120],[950,178,130],[1030,160,120],[1110,122,92],[1180,136,98],[1260,156,108],[1330,156,102],[1390,146,94],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1280,x:82,sx:48,sy:56,out:50}}};
+  F:{torso:[[700,147,112],[800,165,121],[888,177,130],[975,168,127],[1032,139,105],[1090,112,94],[1168,123,100],[1246,143,108],[1323,160,110],[1395,150,98],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1280,x:80,sx:46,sy:58,out:42}}};
 function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
 const SHC={r:62,r2:42,a:[55,1475],b:[190,1408]};

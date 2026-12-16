@@ -3737,13 +3737,16 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   {const mark=()=>{for(const id of ['v3dBodyM','v3dBodyF']){const b=$$(id);const on=b.dataset.bt===(V.bodyType||'M');b.style.background=on?'#ff2bd6':'';b.style.color=on?'#fff':'';}};mark();for(const id of ['v3dBodyM','v3dBodyF'])$$(id).onclick=e=>{setBodyType(e.currentTarget.dataset.bt);mark();const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
-function save(){S.v3d={v:2,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
+function segSig(){return [...V.segs.entries()].map(([k,o])=>k+':'+o.segs.map(g=>Math.round(g.L/5)).join('.')).join('|');}
+function save(){S.v3d={v:2,sig:segSig(),sa:S.v3d?S.v3d.sa:null,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
 function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
   box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}
 V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();if(!S.v3d||S.v3d.v!==2)S.v3d={v:2,cuts:{}};V.segs=allSegs();const sv=S.v3d||{};
   const g=guessRoles();V.roles={};for(const pid of V.segs.keys())V.roles[pid]=(sv.roles&&sv.roles[pid])||g[pid]||'none';
   V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();try{updSAinfo();}catch(e){}
+  // 저장된 봉제가 지금 변 나눔(시접·버전 변경 등)과 다르면 틀어지므로 새로 추천
+  if(V.seams.length&&sv.sig!==segSig()){V.seams=[];msg('패턴 변 나눔이 바뀌어서 봉제를 새로 추천했어요');}
   requestAnimationFrame(()=>{V.fit();if(!V.seams.length){V.seams=autoSeams();save();draw2D();}loop();});};
 // 메뉴
 const dd=[...document.querySelectorAll('#menubar .mi')].find(m=>m.querySelector('.mt')&&m.querySelector('.mt').textContent==='보기');

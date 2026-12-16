@@ -3500,6 +3500,27 @@ function topProf(P,bb){const n=48,w=bb[2]-bb[0],T=new Array(n+1).fill(1e9);for(l
 function sleeveSide(pid){let sx=0;for(const sm of V.seams){const all=sm.A.concat(sm.B);if(!all.some(id=>id.startsWith(pid+':')))continue;
     for(const id of all){const sg=segById(id);if(!sg||sg.pid===pid)continue;const role=V.roles[sg.pid]||'none';if(!/^(front|back)/.test(role))continue;const o=V.segs.get(sg.pid),bb=bbox(o.P),st=straightSide(o.P,bb);
       const q=sg.pts[Math.floor(sg.pts.length/2)];const ps=bodyPos(role,q,bb,st);if(ps)sx+=ps[0];}}return sx;}
+// 원단 결(표면 요철) — 절차적으로 만든 노멀맵을 실제 mm 크기로 반복
+const FABRICS={jersey:{n:'저지',tile:6,sc:0.55,rough:0.9},fleece:{n:'플리스',tile:14,sc:0.35,rough:1,sheen:0.3},rib:{n:'립(시보리)',tile:4,sc:0.9,rough:0.9},woven:{n:'우븐',tile:3,sc:0.35,rough:0.75},none:{n:'매끈',tile:0}};
+const _fabTex={};
+function fabricNormal(kind){if(_fabTex[kind])return _fabTex[kind];const N=128,H=new Float32Array(N*N);let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const u=x/N,v=y/N;let h=0;
+    if(kind==='jersey'){const col=(u*2)%1,row=(v*2.6)%1;h=Math.abs(Math.sin(Math.PI*(col*2+(col<.5?row:-row)*0.9)))*0.8;}
+    else if(kind==='rib'){h=Math.pow(Math.abs(Math.sin(Math.PI*u*2)),0.6);}
+    else if(kind==='woven'){const a=Math.sin(Math.PI*u*4),b=Math.sin(Math.PI*v*4);h=((Math.floor(u*4)+Math.floor(v*4))%2?Math.abs(a):Math.abs(b))*0.8;}
+    H[y*N+x]=h;}
+  if(kind==='fleece'){// 부드러운 뭉게뭉게 요철(반복 경계 없이 이어지는 사인 합)
+    const W=[];for(let k=0;k<14;k++)W.push([1+Math.floor(rnd()*5),1+Math.floor(rnd()*5),rnd()*6.28,0.4+rnd()*0.6]);for(let y=0;y<N;y++)for(let x=0;x<N;x++){let h=0;for(const [a,b,p,am] of W)h+=am*Math.sin(2*Math.PI*(a*x+b*y*(k=>1)(0))/N+p)*Math.cos(2*Math.PI*(b*x-a*y)/N+p);H[y*N+x]=h*0.25;}}
+  const c=document.createElement('canvas');c.width=c.height=N;const g=c.getContext('2d'),im=g.createImageData(N,N);
+  for(let y=0;y<N;y++)for(let x=0;x<N;x++){const hx=H[y*N+(x+1)%N]-H[y*N+(x+N-1)%N],hy=H[((y+1)%N)*N+x]-H[((y+N-1)%N)*N+x];let nx=-hx*2,ny=hy*2,nz=1;const l=Math.hypot(nx,ny,nz);const i=(y*N+x)*4;im.data[i]=(nx/l*0.5+0.5)*255;im.data[i+1]=(ny/l*0.5+0.5)*255;im.data[i+2]=(nz/l*0.5+0.5)*255;im.data[i+3]=255;}
+  g.putImageData(im,0,0);return _fabTex[kind]=c;}
+function fabricKind(pc){if(pc.role==='neck'||pc.role==='band')return 'rib';return (S.v3d&&S.v3d.fab)||'jersey';}
+function fabricMat(pc,tex){const k=fabricKind(pc),F=FABRICS[k]||FABRICS.jersey;const o={map:tex,side:THREE.DoubleSide,roughness:F.rough||0.85,vertexColors:true};
+  if(F.tile){const fb=bbox(faceArt(pc.p));const nt=new THREE.CanvasTexture(fabricNormal(k));nt.anisotropy=8;nt.wrapS=nt.wrapT=THREE.RepeatWrapping;o.normalMap=nt;o.normalScale=new THREE.Vector2(F.sc,F.sc);o._rep=[(fb[2]-fb[0])/F.tile,(fb[3]-fb[1])/F.tile];}
+  const rep=o._rep;delete o._rep;let m;if(F.sheen){o.sheen=F.sheen;o.sheenRoughness=0.9;o.sheenColor=new THREE.Color(0x888888);m=new THREE.MeshPhysicalMaterial(o);}else m=new THREE.MeshStandardMaterial(o);
+  // three r149는 노멀맵에 따로 반복을 못 줘서, 셰이더에서 노멀맵 좌표만 원단 결 크기로 반복
+  if(rep){m.onBeforeCompile=sh=>{sh.uniforms.nRep={value:new THREE.Vector2(rep[0],rep[1])};sh.fragmentShader='uniform vec2 nRep;\n'+sh.fragmentShader.replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vUv )','texture2D( normalMap, vUv*nRep )'));};m.customProgramCacheKey=()=>'fab';}
+  return m;}
 function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;const pieces=[];const X=[];const pinfo=new Map();
   V.mode=Object.values(V.roles).some(r=>r.startsWith('pants')||r.startsWith('skirt'))?'pants':'top';
   // 봉제가 하나도 없는 피스는 3D에 넣지 않음 (붙을 데가 없어 떨어짐) — 주머니는 '주머니(올리기)'로
@@ -3510,12 +3531,15 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=14;let seamD=0;con
     const tp=topProf(P,bb);for(const q of M.pts){let pos=bodyPos(role,q,bb,st,flips[pid],tp,P,pid)||[q[0],BODY.sh-(q[1]-bb[1]),400];const T=xf[pid];if(T)pos=applyXf(T,pos);X.push(...pos);
       uv.push((q[0]-fb[0])/(fb[2]-fb[0]),1-(q[1]-fb[1])/(fb[3]-fb[1]));}
     const n=M.pts.length;const tris=M.tris.map(t=>[t[0]+off,t[1]+off,t[2]+off]);
-    const pc={pid,p,role,P,M,off,n,tris,uv};pieces.push(pc);pinfo.set(pid,pc);}
+    const pc={pid,p,role,P,M,off,n,tris,uv,bb};pieces.push(pc);pinfo.set(pid,pc);}
   const N=X.length/3;const Xp=new Float32Array(X),Xo=new Float32Array(X);
   // 거리 제약: 삼각형 변 (원래 2D 길이)
   const ek=new Set(),E=[];for(const pc of pieces){for(const t of pc.tris)for(const [a,b] of [[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]]){const k=a<b?a*1e6+b:b*1e6+a;if(ek.has(k))continue;ek.add(k);const qa=pc.M.pts[a-pc.off],qb=pc.M.pts[b-pc.off];const ex=qb[0]-qa[0],ey=qb[1]-qa[1],L=Math.hypot(ex,ey);
     // 원단 결: 세로(경사)·가로(위사) 방향은 거의 안 늘어나고, 사선(바이어스)은 잘 늘어남
-    const c2=L>0?Math.abs((ex*ex-ey*ey)/(L*L)):1;E.push(a,b,L,0.3+0.7*c2*c2);}}
+    const c2=L>0?Math.abs((ex*ex-ey*ey)/(L*L)):1;let Lr=L;
+    // 시보리 밑단·소매단: 아래쪽 띠의 가로 길이를 줄여 오므라들며 주름이 잡히게
+    if(S.v3d&&S.v3d.rib&&/^(front|back|sleeve)/.test(pc.role)){const band=Math.min(55,(pc.bb[3]-pc.bb[1])*0.12),y0=pc.bb[3]-band;if(qa[1]>y0&&qb[1]>y0&&L>0){const hz=ex*ex/(L*L),f=Math.min(1,((qa[1]+qb[1])/2-y0)/band*1.6);Lr=L*(1-0.4*hz*f);}}
+    E.push(a,b,Lr,0.3+0.7*c2*c2);}}
   // 굽힘(약하게): 삼각형 쌍의 마주보는 꼭짓점
   const em=new Map(),Bd=[];for(const pc of pieces)for(const t of pc.tris)for(const [a,b,c] of [[t[0],t[1],t[2]],[t[1],t[2],t[0]],[t[2],t[0],t[1]]]){const k=a<b?a*1e6+b:b*1e6+a;if(em.has(k)){const d=em.get(k);const qc=pc.M.pts[c-pc.off],qd=pc.M.pts[d-pc.off];Bd.push(c,d,Math.hypot(qc[0]-qd[0],qc[1]-qd[1]));}else em.set(k,c);}
   // 봉제 제약: A쪽 외곽점 ↔ B쪽 같은 비율 위치 (방향은 반대로)
@@ -3630,7 +3654,7 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
   if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});if('outputColorSpace' in T.r)T.r.outputColorSpace='srgb';else T.r.outputEncoding=THREE.sRGBEncoding;T.r.toneMapping=THREE.NoToneMapping;T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
-    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68));const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);T.scene.add(dl);const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
+    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68));const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);dl.target.position.set(0,1150,0);T.scene.add(dl.target);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);const sc=dl.shadow.camera;sc.left=-900;sc.right=900;sc.top=900;sc.bottom=-900;sc.near=500;sc.far=5000;dl.shadow.bias=-0.0004;dl.shadow.normalBias=3;dl.shadow.radius=6;T.scene.add(dl);T.r.shadowMap.enabled=true;T.r.shadowMap.type=THREE.PCFSoftShadowMap;const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
     el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;if(drag[2]===2||e.shiftKey){T.orb.tgt[1]+=dy*2;}else{T.orb.th-=dx*0.008;T.orb.ph=Math.max(-1.2,Math.min(1.2,T.orb.ph+dy*0.006));}});
@@ -3641,25 +3665,37 @@ async function start3D(){const box=$$('v3dView');await loadThree();const T=V.thr
   for(const pc of V.sim.pieces){const geo=new THREE.BufferGeometry();const pos=new Float32Array(pc.n*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(pc.uv),2));
     const idx=[];for(const t of pc.tris)idx.push(t[0]-pc.off,t[2]-pc.off,t[1]-pc.off);geo.setIndex(idx);
     let tex=V.tex.get(pc.p.id);if(!tex){tex=await pieceTexture(pc.p);V.tex.set(pc.p.id,tex);}
-    const mat=new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:0.85});const m=new THREE.Mesh(geo,mat);m.userData.pc=pc;T.scene.add(m);T.cloth.push(m);}
+    {const cols=new Float32Array(pc.n*3).fill(1);geo.setAttribute('color',new THREE.BufferAttribute(cols,3));}
+    const mat=fabricMat(pc,tex);const m=new THREE.Mesh(geo,mat);m.castShadow=true;m.receiveShadow=true;m.userData.pc=pc;T.scene.add(m);T.cloth.push(m);}
   if(T.patch){for(const m of T.patch)T.scene.remove(m);}T.patch=[];
   for(const pa of V.sim.patches||[]){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pa.M.pts.length*3),3));geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(pa.uv),2));
     const idx=[];for(const t of pa.M.tris)idx.push(t[0],t[2],t[1]);geo.setIndex(idx);let tex=V.tex.get(pa.p.id);if(!tex){tex=await pieceTexture(pa.p);V.tex.set(pa.p.id,tex);}
     const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:0.85,polygonOffset:true,polygonOffsetFactor:-2}));m.userData.pa=pa;T.scene.add(m);T.patch.push(m);}
   if(V.mode==='pants'){T.orb.tgt=[0,620,0];T.orb.r=Math.max(T.orb.r,3600);}else{T.orb.tgt=[0,1200,0];}
   syncMeshes();V.run=true;loop();if(V.unsewn&&V.unsewn.length)msg(`봉제 안 된 피스 ${V.unsewn.length}개는 3D에서 뺐어요 — 주머니는 역할을 '주머니(올리기)'로 바꿔 몸판 위에 끌어다 놓으세요`);}
-function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;const own=new Map();
-  for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array;pos.set(X.subarray(pc.off*3,(pc.off+pc.n)*3));
-    // 보여줄 때만 살짝 매끈하게 (계산 격자의 자글자글한 꺾임 제거, 외곽·봉제선 점은 그대로)
+function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;const sim=V.sim;
+  // 보여줄 위치: 봉제 짝은 한가운데로 딱 붙이고(벌어짐 0), 짝 사이 외곽점은 그 이동을 이어받아 매끈하게
+  const D=X.slice();const SP=sim.SP||[];const mv=new Float32Array(sim.N*3),has=new Uint8Array(sim.N);
+  for(let k=0;k<SP.length;k+=2){const a=SP[k],b=SP[k+1];const mx=(X[a*3]+X[b*3])/2,my=(X[a*3+1]+X[b*3+1])/2,mz=(X[a*3+2]+X[b*3+2])/2;
+    for(const v of [a,b]){mv[v*3]=mx-X[v*3];mv[v*3+1]=my-X[v*3+1];mv[v*3+2]=mz-X[v*3+2];has[v]=1;}}
+  for(const pc of sim.pieces){const nb=pc.M.nb,o=pc.off;for(let i=0;i<nb;i++){const v=o+i;if(has[v])continue;let p=-1,q=-1,dp=0,dq=0;for(let s=1;s<=5;s++){if(has[o+(i-s+nb)%nb]){p=o+(i-s+nb)%nb;dp=s;break;}}for(let s=1;s<=5;s++){if(has[o+(i+s)%nb]){q=o+(i+s)%nb;dq=s;break;}}
+      if(p<0||q<0)continue;const w=dp/(dp+dq);for(let c=0;c<3;c++)D[v*3+c]+=mv[p*3+c]*(1-w)+mv[q*3+c]*w;}}
+  for(let v=0;v<sim.N;v++)if(has[v]){D[v*3]+=mv[v*3];D[v*3+1]+=mv[v*3+1];D[v*3+2]+=mv[v*3+2];}
+  for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array;pos.set(D.subarray(pc.off*3,(pc.off+pc.n)*3));
     let A=m.userData.adj;if(!A){A=Array.from({length:pc.n},()=>new Set());for(const t of pc.tris){const a=t[0]-pc.off,b=t[1]-pc.off,c=t[2]-pc.off;A[a].add(b).add(c);A[b].add(a).add(c);A[c].add(a).add(b);}A=A.map(st=>[...st]);m.userData.adj=A;}
     const nb=pc.M.nb;for(let it=0;it<2;it++){const src=pos.slice();for(let i=nb;i<pc.n;i++){const L=A[i];if(!L||!L.length)continue;let x=0,y=0,z=0;for(const j of L){x+=src[j*3];y+=src[j*3+1];z+=src[j*3+2];}const k=1/L.length,w=it?-0.3:0.5;
       pos[i*3]+=w*(x*k-src[i*3]);pos[i*3+1]+=w*(y*k-src[i*3+1]);pos[i*3+2]+=w*(z*k-src[i*3+2]);}}
-    m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();own.set(pc.off,m);}
+    m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();}
   // 봉제선 양쪽 법선을 같게 → 피스 경계에 각진 선이 안 보이게
-  const SP=V.sim.SP;if(SP&&SP.length){const find=i=>{for(const m of T.cloth){const pc=m.userData.pc;if(i>=pc.off&&i<pc.off+pc.n)return [m,i-pc.off];}return null;};const cache=V.sim._spm||(V.sim._spm=Array.from({length:SP.length},(_,k)=>find(SP[k])));
+  if(SP.length){const find=i=>{for(const m of T.cloth){const pc=m.userData.pc;if(i>=pc.off&&i<pc.off+pc.n)return [m,i-pc.off];}return null;};const cache=sim._spm||(sim._spm=Array.from({length:SP.length},(_,k)=>find(SP[k])));
     for(let k=0;k<SP.length;k+=2){const a=cache[k],b=cache[k+1];if(!a||!b)continue;const na=a[0].geometry.attributes.normal.array,nb2=b[0].geometry.attributes.normal.array;const ia=a[1]*3,ib=b[1]*3;
-      let x=na[ia]+nb2[ib],y=na[ia+1]+nb2[ib+1],z=na[ia+2]+nb2[ib+2];const d=na[ia]*nb2[ib]+na[ia+1]*nb2[ib+1]+na[ia+2]*nb2[ib+2];if(d<0)continue;const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;na[ia]=nb2[ib]=x;na[ia+1]=nb2[ib+1]=y;na[ia+2]=nb2[ib+2]=z;}
-    for(const m of T.cloth)m.geometry.attributes.normal.needsUpdate=true;}}
+      let d=na[ia]*nb2[ib]+na[ia+1]*nb2[ib+1]+na[ia+2]*nb2[ib+2];const sg=d<0?-1:1;let x=na[ia]+sg*nb2[ib],y=na[ia+1]+sg*nb2[ib+1],z=na[ia+2]+sg*nb2[ib+2];const l=Math.hypot(x,y,z)||1;x/=l;y/=l;z/=l;na[ia]=x;na[ia+1]=y;na[ia+2]=z;nb2[ib]=sg*x;nb2[ib+1]=sg*y;nb2[ib+2]=sg*z;}}
+  // 주름 골짜기 어둡게(앰비언트 오클루전 흉내)
+  for(const m of T.cloth){const pc=m.userData.pc,pos=m.geometry.attributes.position.array,nr=m.geometry.attributes.normal.array,A=m.userData.adj,col=m.geometry.attributes.color;if(!col)continue;
+    let sgn=0;for(let i=0;i<pc.n;i+=7)sgn+=nr[i*3]*pos[i*3]+nr[i*3+2]*pos[i*3+2];sgn=sgn<0?-1:1;const c=col.array;
+    const raw=new Float32Array(pc.n);for(let i=0;i<pc.n;i++){const L=A[i];if(!L||!L.length)continue;let x=0,y=0,z=0;for(const j of L){x+=pos[j*3];y+=pos[j*3+1];z+=pos[j*3+2];}const k=1/L.length;raw[i]=sgn*((x*k-pos[i*3])*nr[i*3]+(y*k-pos[i*3+1])*nr[i*3+1]+(z*k-pos[i*3+2])*nr[i*3+2]);}
+    for(let i=0;i<pc.n;i++){const L=A[i];let v=raw[i];if(L&&L.length){let t=v;for(const j of L)t+=raw[j];v=t/(L.length+1);}const f=Math.max(0.62,Math.min(1,1-0.11*Math.max(0,v)));c[i*3]=c[i*3+1]=c[i*3+2]=f;}
+    col.needsUpdate=true;}}
 function syncPatches(){const T=V.three;if(!T||!T.patch||!V.sim)return;const X=V.sim.X;for(const m of T.patch){const pa=m.userData.pa,pos=m.geometry.attributes.position.array,off=pa.host.off;
     for(let i=0;i<pa.bind.length;i++){const [a,b,c,l0,l1,l2]=pa.bind[i];const A=(a+off)*3,Bq=(b+off)*3,C=(c+off)*3;
       const p=[X[A]*l0+X[Bq]*l1+X[C]*l2,X[A+1]*l0+X[Bq+1]*l1+X[C+1]*l2,X[A+2]*l0+X[Bq+2]*l1+X[C+2]*l2];
@@ -3678,7 +3714,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">원단 <select id="v3dFab"><option value="jersey">저지</option><option value="fleece">플리스</option><option value="rib">립</option><option value="woven">우븐</option><option value="none">매끈</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dRib">시보리 밑단·소매단</label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -3733,18 +3769,21 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dTex').onclick=()=>{for(const t of V.tex.values())t.dispose();V.tex.clear();start3D().catch(e=>msg(e.message));};
   $$('v3dBody').onchange=e=>setBodyMode(e.target.value);
   {const ps=$$('v3dPose');ps.value=String(BODY.armAng);ps.onchange=()=>{BODY.armAng=+ps.value;try{localStorage.setItem('ps3dPose',ps.value);}catch(e){}const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
+  {const f=$$('v3dFab'),r=$$('v3dRib');const upd=()=>{f.value=(S.v3d&&S.v3d.fab)||'jersey';r.checked=!!(S.v3d&&S.v3d.rib);};V._updFab=upd;upd();
+    f.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.fab=f.value;save();const T=V.three;if(T&&T.cloth)for(const m of T.cloth){const old=m.material;m.material=fabricMat(m.userData.pc,old.map);old.dispose();}};
+    r.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.rib=r.checked;save();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   {const sa=$$('v3dSA');sa.value=saChoice();sa.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.sa=sa.value==='auto'?null:+sa.value;V.segs=allSegs();V.seams=autoSeams();save();draw2D();updSAinfo();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   {const mark=()=>{for(const id of ['v3dBodyM','v3dBodyF']){const b=$$(id);const on=b.dataset.bt===(V.bodyType||'M');b.style.background=on?'#ff2bd6':'';b.style.color=on?'#fff':'';}};mark();for(const id of ['v3dBodyM','v3dBodyF'])$$(id).onclick=e=>{setBodyType(e.currentTarget.dataset.bt);mark();const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
 function segSig(){return [...V.segs.entries()].map(([k,o])=>k+':'+o.segs.map(g=>Math.round(g.L/5)).join('.')).join('|');}
-function save(){S.v3d={v:2,sig:segSig(),sa:S.v3d?S.v3d.sa:null,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
+function save(){S.v3d={v:2,sig:segSig(),sa:S.v3d?S.v3d.sa:null,fab:S.v3d?S.v3d.fab:null,rib:S.v3d?S.v3d.rib:false,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
 function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
   box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}
 V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();if(!S.v3d||S.v3d.v!==2)S.v3d={v:2,cuts:{}};V.segs=allSegs();const sv=S.v3d||{};
   const g=guessRoles();V.roles={};for(const pid of V.segs.keys())V.roles[pid]=(sv.roles&&sv.roles[pid])||g[pid]||'none';
-  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();try{updSAinfo();}catch(e){}
+  V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();try{updSAinfo();V._updFab&&V._updFab();}catch(e){}
   // 저장된 봉제가 지금 변 나눔(시접·버전 변경 등)과 다르면 틀어지므로 새로 추천
   if(V.seams.length&&sv.sig!==segSig()){V.seams=[];msg('패턴 변 나눔이 바뀌어서 봉제를 새로 추천했어요');}
   requestAnimationFrame(()=>{V.fit();if(!V.seams.length){V.seams=autoSeams();save();draw2D();}loop();});};

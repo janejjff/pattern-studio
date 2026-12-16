@@ -2118,10 +2118,12 @@ async function importPSDs(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을
     if(lm){const v0=S.view;S.view='edit';const pl0=exportPlan('all');S.view=v0;fr={k:lm.k,pl:{...pl0,ox:0,oy:0,places:pl0.places.filter(x=>lm.map.has(x.name)).map(x=>({...x,P:lm.map.get(x.name)}))}};
       if(!fr.pl.places.length)fr=null;}
     if(!fr)fr=psdFrame(psd);if(!fr){skipped.push(`${f.name}: 크기가 지금 마카/패턴 배치와 안 맞아요 (${psd.W}×${psd.H}px)`);continue;}
-    const art=psd.layers.filter(L=>!L.isGroup&&!L.hidden&&L.w>0&&L.h>0&&!PSD_SKIP.test(L.name)&&!(L.path||[]).some(n=>PSD_SKIP.test(n)));
+    let art=psd.layers.filter(L=>!L.isGroup&&!L.hidden&&L.w>0&&L.h>0&&!PSD_SKIP.test(L.name)&&!(L.path||[]).some(n=>PSD_SKIP.test(n)));let psdUse=psd;
     // 레이어를 한 장으로 합쳐서 이름이 '재단선·기준선' 등으로 남은 경우: 크게 덮는 레이어는 도안으로 씀
     if(!art.length){for(const L of psd.layers){if(!L.isGroup&&!L.hidden&&L.w*L.h>psd.W*psd.H*0.25){L._forceArt=true;L.name='도안 '+f.name.replace(/\.ps[db]$/i,'');art.push(L);}}}
     if(!art.length){skipped.push(f.name+': 도안 레이어가 없어요');continue;}
+    // 도안 레이어를 보이는 그대로(블렌드·투명도 포함) 한 장으로 자동 합쳐서 적용 — 패턴 라인·재단선·원단 배경은 빼고
+    if(S.psdMerge!==false){try{const full=psdArtFull(psd);if(full){const ML={name:'도안 '+f.name.replace(/\.ps[db]$/i,''),left:0,top:0,w:psd.W,h:psd.H,_c:full,_psd:psd,opacity:255,fillOp:255,blend:'norm',_forceArt:true,isGroup:false,hidden:false,clip:false,path:[],chs:{}};art=[ML];psdUse={...psd,layers:[ML]};}}catch(err){}}
     const k=fr.k,pl=fr.pl,done=new Set();let cnt=0;
     // 같은 피스가 마카에 여러 번 들어간 경우: 도안이 실제로 칠해진 자리(면 색이 아닌 곳)를 먼저 씀
     {const score=place=>{try{const p=place.p,M=place.M,P=place.P||[k*M[0],k*M[1],k*M[2],k*M[3],k*(M[4]-pl.ox),k*(M[5]-pl.oy)];const face=faceArt(p),fb=bbox(face);
@@ -2136,7 +2138,7 @@ async function importPSDs(files){if(!S.pieces.length){msg('먼저 패턴(EMF)을
       const pts=face.map(q=>[P[0]*q[0]+P[2]*q[1]+P[4],P[1]*q[0]+P[3]*q[1]+P[5]]),pb=bbox(pts);
       const hits=art.filter(L=>L.left<pb[2]&&L.left+L.w>pb[0]&&L.top<pb[3]&&L.top+L.h>pb[1]);if(!hits.length)continue;
       // 레이어 그대로: PSD 레이어마다 따로 피스에 올림 (이름·불투명도·혼합 모드·숨김·클리핑 유지)
-      if(S.psdLayers!==false){const lay=await framePSDLayers(psd,p,P,face,fb,k,f);if(lay){if(!touched.has(p.id)){p.art.forEach(a=>a.vis=false);touched.add(p.id);}p.art.push(...lay);S.art=lay[lay.length-1].id;done.add(p.id);cnt++;continue;}}
+      if(S.psdLayers!==false){const lay=await framePSDLayers(psdUse,p,P,face,fb,k,f);if(lay){if(!touched.has(p.id)){p.art.forEach(a=>a.vis=false);touched.add(p.id);}p.art.push(...lay);S.art=lay[lay.length-1].id;done.add(p.id);cnt++;continue;}}
       const d=Math.min(12,Math.max(2,k*1.0));const cw=Math.ceil((fb[2]-fb[0])*d),ch=Math.ceil((fb[3]-fb[1])*d);if(cw*ch>40e6)continue;
       const c=document.createElement('canvas');c.width=cw;c.height=ch;const g=c.getContext('2d',{willReadFrequently:true});
       const Mf=mul6([d,0,0,d,-d*fb[0],-d*fb[1]],inv6(P));
@@ -3409,7 +3411,7 @@ const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176
 // 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
 const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:54,r2:42,a:[55,1440],b:[180,1376]},rx:175,armR:44,wristK:0.42,bust:null},
   F:{torso:[[700,150,112],[800,162,118],[888,170,124],[975,162,120],[1032,140,104],[1090,126,94],[1168,130,96],[1246,138,100],[1323,146,104],[1395,140,96],[1450,104,72]],shc:{r:44,r2:38,a:[50,1432],b:[166,1370]},rx:160,armR:40,wristK:0.46,bust:{y:1330,x:78,sx:42,sy:44,out:30}}};
-function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;BODY.wristK=B0.wristK;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
+function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;BODY.armS0=null;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;BODY.wristK=B0.wristK;try{localStorage.setItem('ps3dBody',t);}catch(e){}applyMan(t);}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
 const SHC={r:54,r2:42,a:[55,1440],b:[180,1376]};
 // 가슴(여자 바디): 앞쪽으로 둥글게
@@ -3423,12 +3425,12 @@ function capPush(p,a,b,r){const ab=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],L2=ab[0]**2+a
 function armR0(){return V.armFit?Math.min(BODY.armR,V.armFit[0]):BODY.armR;}
 function armR1(){return V.armFit?Math.min(BODY.armR*BODY.wristK,V.armFit[1]):BODY.armR*BODY.wristK;}
 function widthAt(P,y){const xs=[];for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];if((a[1]-y)*(b[1]-y)<0)xs.push(a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1]));}return xs.length>=2?Math.max(...xs)-Math.min(...xs):0;}
-function armAxis(side){const a=BODY.armAng*Math.PI/180;const s0=[side*(BODY.rx+18),BODY.sh-72,0];const dir=[side*Math.sin(a),-Math.cos(a),0];return {s0,dir,e:[s0[0]+dir[0]*BODY.armLen,s0[1]+dir[1]*BODY.armLen,0]};}
+function armAxis(side){const a=BODY.armAng*Math.PI/180;const s0=BODY.armS0?[side*BODY.armS0[0],BODY.armS0[1],BODY.armS0[2]]:[side*(BODY.rx+18),BODY.sh-72,0];const dir=[side*Math.sin(a),-Math.cos(a),0];return {s0,dir,e:[s0[0]+dir[0]*BODY.armLen,s0[1]+dir[1]*BODY.armLen,0]};}
 // 다리: 위가 굵고 아래가 가는 캡슐 (바지용)
 const LEG={x0:92,y0:900,x1:88,y1:70,r0:82,r1:46};
 function legPush(p,side,r0,r1){const a=[side*LEG.x0,LEG.y0,0],b=[side*LEG.x1,LEG.y1,0];const ab=[b[0]-a[0],b[1]-a[1],0],L2=ab[0]**2+ab[1]**2;let t=((p[0]-a[0])*ab[0]+(p[1]-a[1])*ab[1])/L2;if(t<0||t>1.05)return false;t=Math.min(1,t);
   const c=[a[0]+ab[0]*t,a[1]+ab[1]*t,0],w=[p[0]-c[0],p[1]-c[1],p[2]],d=Math.hypot(...w),r=r0+(r1-r0)*t;if(d<r&&d>1e-6){p[0]=c[0]+w[0]*r/d;p[1]=c[1]+w[1]*r/d;p[2]=w[2]*r/d;return true;}return false;}
-function collide(p,extra){const th=7+(extra||0);let hit=false;
+function collide(p,extra){const th=7+(extra||0);let hit=false;if(V.man)return sdfPush(p,th);
   for(const side of [-1,1])if(legPush(p,side,LEG.r0+th,LEG.r1+th))hit=true;
   const T=torsoAt(p[1]);if(T){const k=Math.hypot(p[0]/(T[0]+th),p[2]/(T[1]+th));if(k<1&&k>1e-6){p[0]/=k;p[2]/=k;hit=true;}}
   for(const side of [-1,1]){const [a,b]=shSeg(side);if(taperPush(p,a,b,SHC.r+th,SHC.r2+th))hit=true;}
@@ -3652,11 +3654,26 @@ function step(sim){const {X,Xo,E,Bd,SP,N}=sim;sim.t++;const g=(sim.t<120?0:-0.16
   // 다 자리 잡으면 멈춤 (오래 돌리면 조금씩 구겨지고 틀어지는 것 방지)
   sim.calm=(sim.t>300&&vs/N<0.12)?(sim.calm||0)+1:0;if(sim.calm>30)sim.settled=true;}
 // ── three.js
+// 실제 마네킹(MakeHuman CC0 기반) — 표시 메시 + 거리장(SDF)으로 정확한 몸 표면 충돌
+function loadMan(){if(window.MANNEQUIN)return Promise.resolve();return new Promise(ok=>{const s=document.createElement('script');s.src='vendor/mannequin.js';s.onload=ok;s.onerror=()=>ok();document.head.appendChild(s);});}
+const _b64=(b,T)=>{const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new T(u.buffer);};
+function applyMan(t){const M=window.MANNEQUIN&&window.MANNEQUIN[t];if(!M){V.man=null;return false;}
+  if(!M._dec){M._dec={pos:_b64(M.pos,Float32Array),idx:_b64(M.idx,Uint16Array),sdf:_b64(M.sdf,Int8Array)};}
+  const P=M.par;V.man={...M._dec,lo:M.lo,h:M.h,dims:M.dims,key:t};
+  TORSO.length=0;for(const r of P.torso)TORSO.push([r[0],r[1],r[2]]);BODY.sh=P.sh;BODY.rx=P.rx;BODY.armAng=P.armAng;BODY.armLen=P.armLen;BODY.armR=P.armR;BODY.wristK=P.wristK;BODY.armS0=P.armS0;BODY.bust=null;BODY.neck=P.neckY-10;
+  Object.assign(LEG,{x0:P.leg.x0,y0:P.leg.y0,x1:P.leg.x1,y1:P.leg.y1,r0:P.leg.r0,r1:P.leg.r1});V.armFit=null;return true;}
+function sdfAt(x,y,z){const m=V.man,[nx,ny,nz]=m.dims,h=m.h;let fx=(x-m.lo[0])/h,fy=(y-m.lo[1])/h,fz=(z-m.lo[2])/h;if(fx<0||fy<0||fz<0||fx>nx-1.001||fy>ny-1.001||fz>nz-1.001)return 127;
+  const ix=fx|0,iy=fy|0,iz=fz|0,ax=fx-ix,ay=fy-iy,az=fz-iz,S=m.sdf,I=(a,b,c)=>S[(c*ny+b)*nx+a];
+  const c00=I(ix,iy,iz)*(1-ax)+I(ix+1,iy,iz)*ax,c10=I(ix,iy+1,iz)*(1-ax)+I(ix+1,iy+1,iz)*ax,c01=I(ix,iy,iz+1)*(1-ax)+I(ix+1,iy,iz+1)*ax,c11=I(ix,iy+1,iz+1)*(1-ax)+I(ix+1,iy+1,iz+1)*ax;
+  return (c00*(1-ay)+c10*ay)*(1-az)+(c01*(1-ay)+c11*ay)*az;}
+function sdfPush(p,th){const d=sdfAt(p[0],p[1],p[2]);if(d>=th)return false;const e=4;let gx=sdfAt(p[0]+e,p[1],p[2])-sdfAt(p[0]-e,p[1],p[2]),gy=sdfAt(p[0],p[1]+e,p[2])-sdfAt(p[0],p[1]-e,p[2]),gz=sdfAt(p[0],p[1],p[2]+e)-sdfAt(p[0],p[1],p[2]-e);
+  const l=Math.hypot(gx,gy,gz);if(l<1e-6)return false;gx/=l;gy/=l;gz/=l;const k=th-d;p[0]+=gx*k;p[1]+=gy*k;p[2]+=gz*k;return true;}
 function loadThree(){if(window.THREE)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/three.min.js';s.onload=ok;s.onerror=()=>no(new Error('3D 라이브러리를 불러오지 못했어요'));document.head.appendChild(s);});}
 async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(100,25.4*2048/Math.max(W,H)));
   await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,true);}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
   const t=new THREE.CanvasTexture(c);t.anisotropy=4;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
 function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xb9b4ac,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
+  if(V.man){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(V.man.pos,3));g.setIndex(new THREE.BufferAttribute(V.man.idx,1));g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));return grp;}
   const seg=72,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=12)if(torsoAt(y))ys.push(y);const pos=[],idx=[];
   for(const y of ys){const T=torsoAt(y);for(let i=0;i<=seg;i++){const a=i/seg*Math.PI*2;const x=T[0]*Math.sin(a),z=T[1]*Math.cos(a);pos.push(x,y,z>0?z+bustZ(x,y):z);}}
   for(let r=0;r<ys.length-1;r++)for(let i=0;i<seg;i++){const a=r*(seg+1)+i,b=a+seg+1;idx.push(a,b,a+1,a+1,b,b+1);}
@@ -3671,7 +3688,7 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
   const nk=new THREE.Mesh(new THREE.CylinderGeometry(52,58,200,24),mat);nk.position.y=1520;grp.add(nk);const hd=new THREE.Mesh(new THREE.SphereGeometry(95,32,20),mat);hd.scale.set(1,1.2,1.05);hd.position.y=BODY.neck+110;grp.add(hd);
   return grp;}
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
-async function start3D(){const box=$$('v3dView');await loadThree();const T=V.three||(V.three={});
+async function start3D(){const box=$$('v3dView');await loadThree();if(!window.MANNEQUIN){await loadMan();setBodyType(V.bodyType||'M');}const T=V.three||(V.three={});
   if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});if('outputColorSpace' in T.r)T.r.outputColorSpace='srgb';else T.r.outputEncoding=THREE.sRGBEncoding;T.r.toneMapping=THREE.NoToneMapping;T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
     T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68));const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);dl.target.position.set(0,1150,0);T.scene.add(dl.target);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);const sc=dl.shadow.camera;sc.left=-900;sc.right=900;sc.top=900;sc.bottom=-900;sc.near=500;sc.far=5000;dl.shadow.bias=-0.0004;dl.shadow.normalBias=3;dl.shadow.radius=6;T.scene.add(dl);T.r.shadowMap.enabled=true;T.r.shadowMap.type=THREE.PCFSoftShadowMap;const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
@@ -3735,7 +3752,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:flex;gap:4px;align-items:center;margin-left:6px">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">원단 <select id="v3dFab"><option value="jersey">저지</option><option value="fleece">플리스</option><option value="rib">립</option><option value="woven">우븐</option><option value="none">매끈</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dRib">시보리 밑단·소매단</label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:none">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">원단 <select id="v3dFab"><option value="jersey">저지</option><option value="fleece">플리스</option><option value="rib">립</option><option value="woven">우븐</option><option value="none">매끈</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dRib">시보리 밑단·소매단</label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">

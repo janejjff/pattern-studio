@@ -3269,7 +3269,7 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
   const paired=new Set(info.filter(i=>i.p.mir).map(i=>i.p.base));
   // 곧은 세로 끝선 비율(앞중심·뒤중심·지퍼선): 반쪽 몸판은 높고, 소매는 낮음
   const seOf=i=>{const P=outline(i.p),bb=bbox(P),h=bb[3]-bb[1];let best=0;for(const side of [0,2]){let L=0;for(let k=0;k<P.length;k++){const a=P[k],c=P[(k+1)%P.length];if(Math.abs(a[0]-bb[side])<3&&Math.abs(c[0]-bb[side])<3)L+=Math.abs(c[1]-a[1]);}best=Math.max(best,L/h);}return best;};
-  const pairSleeve=i=>paired.has(i.p.base)&&!i.rect&&i.dome>0.02&&seOf(i)<0.45&&i.area>maxA*0.12;
+  const pairSleeve=i=>paired.has(i.p.base)&&!i.rect&&i.dome>0.02&&i.dip<-0.01&&!(i.sym>0.9&&i.dip>-0.03&&i.w>i.h*0.75)&&seOf(i)<0.45&&i.area>maxA*0.12;
   const full=[],seen=new Set();for(const i of info.filter(i=>!pairSleeve(i)&&!isSleeve(i)&&!i.rect&&i.sym>0.9&&i.dip>-0.01&&i.area>maxA*0.6).sort((a,b)=>b.area-a.area)){if(seen.has(i.p.base))continue;seen.add(i.p.base);full.push(i);}
   const pickOf=base=>info.filter(i=>i.p.base===base).map(i=>i.p).sort((a,b)=>artN(b)-artN(a))[0];
   let back=null,front=null;if(full.length>=2){const two=full.slice(0,2).sort((a,b)=>a.dip-b.dip);back=two[0];front=two[1];}else if(full.length===1)back=full[0];

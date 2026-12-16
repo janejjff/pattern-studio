@@ -2017,10 +2017,17 @@ async function readPSD(buf){const dv=new DataView(buf);let o=0;const u8=new Uint
       o=exEnd;recs.push({top,left,w:right-left,h:bottom-top,ch,blend,opacity,clip,mask,hidden:!!(flags&2),name,sect,keys,fillOp});}
     for(const r of recs){const chs={};for(const c of r.ch){const st=o;const comp=U16();chs[c.id]={comp,st:o,len:c.len-2,rc:psb?4:2};if(comp>1&&c.id!==-3&&(c.id===-2?(r.mask&&r.mask.w>0):r.w>0))throw new Error('압축 방식(ZIP)을 지원하지 않는 레이어가 있어요 ('+r.name+')');o=st+c.len;}r.chs=chs;}
     o=liEnd;layers.push(...recs);}}
-  o=lmEnd;let comp=null;if(W*H<=60e6)try{const cm=U16();const n=W*H;const pl=[];if(cm===0){for(let c=0;c<Math.min(4,nch);c++){pl.push(u8.slice(o,o+n));o+=n;}}else if(cm===1){const cnt=[];for(let i=0;i<nch*H;i++)cnt.push(psb?U32():U16());for(let c=0;c<nch;c++){const data=new Uint8Array(n);let p=0;for(let y=0;y<H;y++){const end=o+cnt[c*H+y];let x=0;while(o<end){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)data[p+x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)data[p+x++]=v;}}p+=W;}if(c<4)pl.push(data);}}comp=pl;}catch(e){comp=null;}
+  o=lmEnd;let comp=null;
+  // 포토샵이 저장한 '합쳐진 모습' — 아주 큰 파일은 줄여서 읽음(블렌드·효과가 포토샵 화면 그대로)
+  const cs=W*H>40e6?Math.sqrt(36e6/(W*H)):1,cW=Math.max(1,Math.round(W*cs)),cH=Math.max(1,Math.round(H*cs));
+  try{const cm=U16();const n=cW*cH;const pl=[];const xs=new Int32Array(cW);for(let x=0;x<cW;x++)xs[x]=Math.min(W-1,Math.floor((x+0.5)/cs));const ymap=new Int32Array(H).fill(-1);for(let y=0;y<cH;y++)ymap[Math.min(H-1,Math.floor((y+0.5)/cs))]=y;
+    const row=new Uint8Array(W);
+    if(cm===0){for(let c=0;c<Math.min(4,nch);c++){const data=new Uint8Array(n);for(let y=0;y<H;y++){const ty=ymap[y];if(ty>=0){const base=o+y*W;for(let x=0;x<cW;x++)data[ty*cW+x]=u8[base+xs[x]];}}o+=W*H;pl.push(data);}}
+    else if(cm===1){const cnt=[];for(let i=0;i<nch*H;i++)cnt.push(psb?U32():U16());for(let c=0;c<nch;c++){const data=c<4?new Uint8Array(n):null;for(let y=0;y<H;y++){const end=o+cnt[c*H+y];const ty=data?ymap[y]:-1;if(ty<0){o=end;continue;}let x=0;while(o<end){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)row[x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)row[x++]=v;}}
+      const p=ty*cW;for(let xx=0;xx<cW;xx++)data[p+xx]=row[xs[xx]];}if(data)pl.push(data);}}comp=pl.length?pl:null;}catch(e){comp=null;}
   // group paths: walk top→bottom
   const stack=[],hst=[];for(let i=layers.length-1;i>=0;i--){const L=layers[i];if(L.sect===1||L.sect===2){stack.push(L.name);hst.push(L.hidden);L.isGroup=true;continue;}if(L.sect===3){stack.pop();hst.pop();L.isGroup=true;continue;}L.path=[...stack];if(hst.some(Boolean))L.hidden=true;}
-  const ds=Math.min(1,7000/Math.max(W,H),Math.sqrt(36e6/(W*H)));const icc=iccRaw?parseICC(iccRaw):null;const res={W,H,layers,dpi,comp,nch,ds,u8,dv,mode,icc};if(mode===4){res.conv=makeCmykConv(icc);if(icc&&icc.cs==='CMYK'){S.cmykICC=iccRaw;}}layers.forEach(L=>L._psd=res);return res;}
+  const ds=Math.min(1,7000/Math.max(W,H),Math.sqrt(36e6/(W*H)));const icc=iccRaw?parseICC(iccRaw):null;const res={W,H,layers,dpi,comp,cW,cH,nch,ds,u8,dv,mode,icc};if(mode===4){res.conv=makeCmykConv(icc);if(icc&&icc.cs==='CMYK'){S.cmykICC=iccRaw;}}layers.forEach(L=>L._psd=res);return res;}
 function psdChanRows(u8,dv,ch,w,h,cb){// cb(y,rowArray)
   const row=new Uint8Array(w);if(ch.comp===0){let o=ch.st;for(let y=0;y<h;y++){cb(y,u8.subarray(o,o+w));o+=w;}return;}
   const rc=ch.rc||2;let o=ch.st+rc*h;for(let y=0;y<h;y++){const end=o+(rc===4?dv.getUint32(ch.st+4*y):dv.getUint16(ch.st+2*y));let x=0;while(o<end&&x<w){const b=dv.getInt8(o++);if(b>=0){for(let k=0;k<=b;k++)row[x++]=u8[o++];}else if(b!==-128){const v=u8[o++];for(let k=0;k<1-b;k++)row[x++]=v;}}o=end;cb(y,row);}}
@@ -2048,7 +2055,7 @@ function psdUnsupported(psd){const out=[];for(const L of psd.layers||[]){if(L.hi
   if(k.some(x=>PSD_ADJ.test(x)))out.push('조정 레이어 '+L.name);else if(k.some(x=>PSD_FX.test(x)))out.push('레이어 효과 '+L.name);
   else if(L.isGroup&&L.sect!==3&&((L.blend&&L.blend!=='pass'&&L.blend!=='norm')||L.opacity<255))out.push('그룹 혼합 '+L.name);}return out;}
 // PSD에 함께 저장된 '합쳐진 모습'(포토샵 화면 그대로) 캔버스
-function psdCompCanvas(psd){if(!psd.comp||!psd.comp.length)return null;if(psd._compC)return psd._compC;const W=psd.W,H=psd.H,P=psd.comp;
+function psdCompCanvas(psd){if(!psd.comp||!psd.comp.length)return null;if(psd._compC)return psd._compC;const W=psd.cW||psd.W,H=psd.cH||psd.H,P=psd.comp;
   const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');const id=g.createImageData(W,H),D=id.data;
   for(let i=0;i<W*H;i++){const o=i*4;if(psd.mode===4)psd.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}
   g.putImageData(id,0,0);return psd._compC=c;}
@@ -2106,7 +2113,7 @@ async function framePSDLayers(psd,p,P,face,fb,k,f){
     if(items.length%4===0){msg(`PSD 레이어 적용 중… ${p.name||''} ${items.length}`);await new Promise(r=>setTimeout(r,0));}}
   if(items.length){const un=psdUnsupported(psd),cc=un.length&&psdCompCanvas(psd);
     if(cc){const cw=Math.ceil((fb[2]-fb[0])*d),ch=Math.ceil((fb[3]-fb[1])*d);if(cw*ch<=40e6){const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d');g.imageSmoothingQuality='high';
-      g.setTransform(...mul6([d,0,0,d,-d*fb[0],-d*fb[1]],Pi));g.drawImage(cc,0,0);g.globalCompositeOperation='destination-in';g.setTransform(d,0,0,d,-d*fb[0],-d*fb[1]);pathCtx(g,face);g.fill();
+      g.setTransform(...mul6([d,0,0,d,-d*fb[0],-d*fb[1]],Pi));g.drawImage(cc,0,0,psd.W,psd.H);g.globalCompositeOperation='destination-in';g.setTransform(d,0,0,d,-d*fb[0],-d*fb[1]);pathCtx(g,face);g.fill();
       const aid=uid();const A=lazyAsset(cv,'PSD 보이는 그대로');S.assets[aid]=A;IMG[aid]=cv;A.url=await new Promise(r=>cv.toBlob(bl=>r(bl?URL.createObjectURL(bl):cv.toDataURL()),'image/png'));
       items.push({id:uid(),type:'paint',n:p.art.filter(x=>x.type==='paint').length+items.length+1,name:'PSD 보이는 그대로 (조정·효과 포함 — 끄면 아래 레이어 편집)',asset:aid,x:fb[0],y:fb[1],w:fb[2]-fb[0],h:fb[3]-fb[1],op:1,flip:false,vis:true,blend:'normal',psdLayer:true,psdComp:true});
       msg('PSD에 '+un.slice(0,3).join(', ')+(un.length>3?' 외':'')+' 가 있어 맨 위에 "보이는 그대로" 레이어를 얹었어요');}}}
@@ -2166,10 +2173,10 @@ function psdCanvasOf(psd,filter){const ds=psd.ds||1;const c=document.createEleme
     let src=psdLayerCanvas(L),sx=L.left,sy=L.top;
     src=psdClipComposite(L,src,clips,ds);
     g.globalCompositeOperation=PSD_BLEND[L.blend]||'source-over';g.globalAlpha=L.opacity/255*((L.fillOp??255)/255);g.drawImage(src,sx,sy,L.w,L.h);n++;}g.globalAlpha=1;g.globalCompositeOperation='source-over';
-  if(!n&&psd.comp&&filter.flat){const id=g.createImageData(psd.W,psd.H);const P=psd.comp;if(psd.mode===4){const cv=psd.conv;for(let i=0;i<psd.W*psd.H;i++){cv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,id.data,i*4);id.data[i*4+3]=255;}}else for(let i=0;i<psd.W*psd.H;i++){id.data[i*4]=P[0][i];id.data[i*4+1]=P[1][i];id.data[i*4+2]=P[2][i];id.data[i*4+3]=P[3]&&psd.nch>3?P[3][i]:255;}
-    {const W=psd.W,H=psd.H,d=id.data,seen=new Uint8Array(W*H),st=[];const wh=i=>d[i*4]>242&&d[i*4+1]>242&&d[i*4+2]>242;for(let x=0;x<W;x++){st.push(x,(H-1)*W+x);}for(let y=0;y<H;y++){st.push(y*W,y*W+W-1);}
+  if(!n&&psd.comp&&filter.flat){const CW=psd.cW||psd.W,CH=psd.cH||psd.H;const id=g.createImageData(CW,CH);const P=psd.comp;if(psd.mode===4){const cv=psd.conv;for(let i=0;i<CW*CH;i++){cv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,id.data,i*4);id.data[i*4+3]=255;}}else for(let i=0;i<CW*CH;i++){id.data[i*4]=P[0][i];id.data[i*4+1]=P[1][i];id.data[i*4+2]=P[2][i];id.data[i*4+3]=P[3]&&psd.nch>3?P[3][i]:255;}
+    {const W=CW,H=CH,d=id.data,seen=new Uint8Array(W*H),st=[];const wh=i=>d[i*4]>242&&d[i*4+1]>242&&d[i*4+2]>242;for(let x=0;x<W;x++){st.push(x,(H-1)*W+x);}for(let y=0;y<H;y++){st.push(y*W,y*W+W-1);}
       while(st.length){const i=st.pop();if(seen[i]||!wh(i))continue;seen[i]=1;d[i*4+3]=0;const x=i%W;if(x>0)st.push(i-1);if(x<W-1)st.push(i+1);if(i>=W)st.push(i-W);if(i<W*(H-1))st.push(i+W);}}
-    {const t=document.createElement('canvas');t.width=psd.W;t.height=psd.H;t.getContext('2d').putImageData(id,0,0);g.setTransform(1,0,0,1,0,0);g.drawImage(t,0,0,c.width,c.height);}n=1;}
+    {const t=document.createElement('canvas');t.width=CW;t.height=CH;t.getContext('2d').putImageData(id,0,0);g.setTransform(1,0,0,1,0,0);g.drawImage(t,0,0,c.width,c.height);}n=1;}
   return n?c:null;}
 const isLineL=L=>PSD_LINE.test(L.name)||(L.path||[]).some(n=>PSD_LINE.test(n)),isBgL=L=>PSD_BG.test(L.name)||(L.path||[]).some(n=>PSD_BG.test(n));
 function maskFrom(c,G,mode){// returns {m:Uint8Array,gw,gh,sc}
@@ -2208,7 +2215,7 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
     // use Photoshop's own merged image for colour (includes adjustment layers / effects), cut by the art layers' alpha
     if(e.art&&e.psd.comp&&e.psd.layers.some(L=>!L.isGroup&&L.w>0)){try{const ps=e.psd,P=ps.comp;const c2=document.createElement('canvas');c2.width=e.art.width;c2.height=e.art.height;const g2=c2.getContext('2d');const id=g2.createImageData(c2.width,c2.height),D=id.data;
         // sample merged image at the working size, then colour-convert (ICC for CMYK)
-        const sx=ps.W/c2.width,sy=ps.H/c2.height;for(let y=0;y<c2.height;y++){const Y=Math.min(ps.H-1,Math.floor((y+0.5)*sy))*ps.W;for(let x=0;x<c2.width;x++){const i=Y+Math.min(ps.W-1,Math.floor((x+0.5)*sx)),o=(y*c2.width+x)*4;
+        const CW=ps.cW||ps.W,CH=ps.cH||ps.H;const sx=CW/c2.width,sy=CH/c2.height;for(let y=0;y<c2.height;y++){const Y=Math.min(CH-1,Math.floor((y+0.5)*sy))*CW;for(let x=0;x<c2.width;x++){const i=Y+Math.min(CW-1,Math.floor((x+0.5)*sx)),o=(y*c2.width+x)*4;
           if(ps.mode===4)ps.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}
         g2.putImageData(id,0,0);g2.globalCompositeOperation='destination-in';g2.drawImage(e.art,0,0);e.artLayers=e.art;e.art=c2;}catch(err){}}
     if(e.art){const M=maskFrom(e.art,G,'art');M.src=e.art;M.mode='art';const bb=maskBB(M);if(bb)Ms.push([M,bb]);}}
@@ -2582,7 +2589,7 @@ const YC_SKIP=/원단|배경|background|fabric|막재단|재단선|기준선|라
 async function ycFromPSD(f){const psd=await readPSD(await f.arrayBuffer());const W=psd.W,H=psd.H;const dpi=psd.dpi>20?psd.dpi:72;
   // thumbnail from merged image (falls back to layers)
   const TH=900,sc=Math.min(1,TH/H,TH*1.2/W);const tw=Math.max(1,Math.round(W*sc)),th=Math.max(1,Math.round(H*sc));const c=document.createElement('canvas');c.width=tw;c.height=th;const g=c.getContext('2d');
-  if(psd.comp){const id=g.createImageData(tw,th),D=id.data,P=psd.comp;for(let y=0;y<th;y++){const Y=Math.min(H-1,Math.floor((y+0.5)/sc))*W;for(let x=0;x<tw;x++){const i=Y+Math.min(W-1,Math.floor((x+0.5)/sc)),o=(y*tw+x)*4;if(psd.mode===4)psd.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}g.putImageData(id,0,0);}
+  if(psd.comp){const id=g.createImageData(tw,th),D=id.data,P=psd.comp;const CW=psd.cW||W,CH=psd.cH||H,kc=CW/W;for(let y=0;y<th;y++){const Y=Math.min(CH-1,Math.floor((y+0.5)/sc*kc))*CW;for(let x=0;x<tw;x++){const i=Y+Math.min(CW-1,Math.floor((x+0.5)/sc*kc)),o=(y*tw+x)*4;if(psd.mode===4)psd.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}g.putImageData(id,0,0);}
   else{const all=psdCanvasOf(psd,()=>true);if(all)g.drawImage(all,0,0,tw,th);}
   // efficiency: union of piece layers vs whole area
   let eff=null,pieces=0;const lay=psd.layers.filter(L=>!L.isGroup&&!L.hidden&&L.w>0&&L.h>0&&!YC_SKIP.test(L.name)&&!(L.path||[]).some(n=>YC_SKIP.test(n)));
@@ -2920,8 +2927,11 @@ function psdArtFull(psd){const artF=L=>!isLineL(L)&&!isBgL(L);artF.flat=true;let
   // 레이어를 한 장으로 합쳐 이름이 '재단선·기준선' 등으로 남은 경우: 크게 덮는 레이어를 도안으로
   if(!art){const big=L=>L.w*L.h>psd.W*psd.H*0.25;big.flat=true;art=psdCanvasOf(psd,big);}if(!art)return null;
   if(psd.comp&&psd.layers.some(L=>!L.isGroup&&L.w>0)){try{const P=psd.comp;const c2=document.createElement('canvas');c2.width=art.width;c2.height=art.height;const g2=c2.getContext('2d');const id=g2.createImageData(c2.width,c2.height),D=id.data;
-    const sx=psd.W/c2.width,sy=psd.H/c2.height;for(let y=0;y<c2.height;y++){const Y=Math.min(psd.H-1,Math.floor((y+0.5)*sy))*psd.W;for(let x=0;x<c2.width;x++){const i=Y+Math.min(psd.W-1,Math.floor((x+0.5)*sx)),o=(y*c2.width+x)*4;
+    const CW=psd.cW||psd.W,CH=psd.cH||psd.H;const sx=CW/c2.width,sy=CH/c2.height;for(let y=0;y<c2.height;y++){const Y=Math.min(CH-1,Math.floor((y+0.5)*sy))*CW;for(let x=0;x<c2.width;x++){const i=Y+Math.min(CW-1,Math.floor((x+0.5)*sx)),o=(y*c2.width+x)*4;
       if(psd.mode===4)psd.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}
+    // 포토샵 합성본엔 패턴 라인·재단선도 찍혀 있음 → 그 픽셀만 우리 합성(선 레이어 뺀 것) 색으로 바꿈
+    try{const lf=L=>isLineL(L)&&!(L.w*L.h>psd.W*psd.H*0.25);const lc=psdCanvasOf(psd,lf);if(lc&&lc.width===c2.width&&lc.height===c2.height){const LD=lc.getContext('2d').getImageData(0,0,lc.width,lc.height).data,AD=art.getContext('2d').getImageData(0,0,art.width,art.height).data;
+      for(let i=3;i<LD.length;i+=4)if(LD[i]>30){D[i-3]=AD[i-3];D[i-2]=AD[i-2];D[i-1]=AD[i-1];}}}catch(err){}
     g2.putImageData(id,0,0);g2.globalCompositeOperation='destination-in';g2.drawImage(art,0,0);art=c2;}catch(err){}}
   return art;}
 function splitPSDPieces(e){let art;try{art=psdArtFull(e.psd);}catch(err){return null;}if(!art)return null;

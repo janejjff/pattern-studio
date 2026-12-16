@@ -3395,12 +3395,12 @@ const BODY={hip:950,sh:1440,neck:1600,rx:175,rz:120,armR:33,armLen:660,armAng:40
 const TORSO=[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]];
 // 바디 종류: 남자(일자 몸통) / 여자(허리 들어가고 가슴·골반, 좁은 어깨, 가는 팔)
 const BODIES={M:{torso:[[700,170,122],[950,180,128],[1080,152,108],[1250,172,120],[1330,176,114],[1400,158,96],[1450,112,76]],shc:{r:62,r2:42,a:[55,1475],b:[190,1408]},rx:175,armR:33,bust:null},
-  F:{torso:[[700,147,112],[800,165,121],[888,177,130],[975,168,127],[1032,139,105],[1090,112,94],[1168,123,100],[1246,143,108],[1323,160,110],[1395,150,98],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1280,x:80,sx:46,sy:58,out:42}}};
+  F:{torso:[[700,147,112],[800,165,121],[888,177,130],[975,168,127],[1032,139,105],[1090,112,92],[1168,123,96],[1246,143,102],[1323,160,108],[1395,150,98],[1450,104,72]],shc:{r:54,r2:36,a:[52,1468],b:[172,1406]},rx:160,armR:29,bust:{y:1330,x:80,sx:46,sy:48,out:42}}};
 function setBodyType(t){const B0=BODIES[t]||BODIES.M;V.bodyType=t;TORSO.length=0;TORSO.push(...B0.torso.map(r=>r.slice()));SHC.r=B0.shc.r;SHC.r2=B0.shc.r2;BODY.bust=B0.bust;SHC.a=B0.shc.a.slice();SHC.b=B0.shc.b.slice();BODY.rx=B0.rx;BODY.armR=B0.armR;try{localStorage.setItem('ps3dBody',t);}catch(e){}}
 function torsoAt(y){if(y<(V.mode==='pants'?830:TORSO[0][0])||y>TORSO[TORSO.length-1][0])return null;for(let i=1;i<TORSO.length;i++)if(y<=TORSO[i][0]){const a=TORSO[i-1],b=TORSO[i],f=(y-a[0])/(b[0]-a[0]),g=f*f*(3-2*f);return [a[1]+(b[1]-a[1])*g,a[2]+(b[2]-a[2])*g];}return null;}
 const SHC={r:62,r2:42,a:[55,1475],b:[190,1408]};
 // 가슴(여자 바디): 앞쪽으로 둥글게
-function bustZ(x,y){const B=BODY.bust;if(!B)return 0;const gy=Math.exp(-((y-B.y)**2)/(2*B.sy*B.sy)*(y<B.y?0.55:1));let g=0;for(const sd of [-1,1])g=Math.max(g,Math.exp(-((x-sd*B.x)**2)/(2*B.sx*B.sx)));return B.out*gy*g;}
+function bustZ(x,y){const B=BODY.bust;if(!B)return 0;const gy=Math.exp(-((y-B.y)**2)/(2*B.sy*B.sy)*(y<B.y?0.8:1.25));let g=0;for(const sd of [-1,1])g=Math.max(g,Math.exp(-((x-sd*B.x)**2)/(2*B.sx*B.sx)));return B.out*gy*g;}
 try{const pa=localStorage.getItem('ps3dPose');BODY.armAng=pa?+pa:18;}catch(e){BODY.armAng=18;}
 try{const t=localStorage.getItem('ps3dBody');if(t==='F')setTimeout(()=>setBodyType('F'),0);}catch(e){}
 function shSeg(side){return [[side*SHC.a[0],SHC.a[1],0],[side*SHC.b[0],SHC.b[1],0]];}

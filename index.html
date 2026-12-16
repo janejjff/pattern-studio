@@ -3246,13 +3246,18 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
   {let legs=kind==='top'?[]:info.filter(i=>i.h>i.w*2.2&&i.area>maxA*0.45&&!isSleeve(i)&&crotchOK(i));let bases=[...new Set(legs.map(i=>i.p.base))];
     // 하의로 지정(또는 이름이 하의)인데 밑위 모양 판정이 안 되면: 세로로 긴 큰 피스 두 종류를 다리판으로
     if(bases.length<2&&(kind==='bottom'||(kind==='auto'&&botHint))){legs=info.filter(i=>i.h>i.w*1.6&&i.area>maxA*0.25&&!SKIPN.test(nm(i)));bases=[...new Set(legs.map(i=>i.p.base))].sort((a,b)=>Math.max(...legs.filter(i=>i.p.base===b).map(i=>i.area))-Math.max(...legs.filter(i=>i.p.base===a).map(i=>i.area))).slice(0,2);legs=legs.filter(i=>bases.includes(i.p.base));}
-    if(bases.length>=2){const wOf=b=>Math.max(...legs.filter(i=>i.p.base===b).map(i=>i.w));bases.sort((a,b)=>wOf(b)-wOf(a));
+    // 왼·오른 다리판이 반전 짝(×2)이 아니라 따로 그려진 경우: 좌우 대칭 모양이면 같은 판(뒤 또는 앞)으로 묶음
+    const twinOf={};if(bases.length>=3){const G=48;const mk=(b,flip)=>{const i=legs.find(x=>x.p.base===b&&!x.p.mir)||legs.find(x=>x.p.base===b);const P=outline(i.p),bb=bbox(P);return normMask(flip?P.map(q=>[bb[2]-(q[0]-bb[0]),q[1]]):P,G);};
+      for(let a=0;a<bases.length;a++)for(let c=a+1;c<bases.length;c++){if(twinOf[bases[c]]!=null||twinOf[bases[a]]!=null)continue;if(maskIoU(mk(bases[a],false),mk(bases[c],true))>0.9)twinOf[bases[c]]=bases[a];}
+      bases=bases.filter(b=>twinOf[b]==null);}
+    const grpOf=b=>twinOf[b]!=null?twinOf[b]:b;
+    if(bases.length>=2){const wOf=b=>Math.max(...legs.filter(i=>grpOf(i.p.base)===b).map(i=>i.w));bases.sort((a,b)=>wOf(b)-wOf(a));
       // 요크: 뒤판 윗너비와 폭이 비슷한 낮은 쐐기 모양
       const bk=legs.find(i=>i.p.base===bases[0]);let bTop=0;if(bk){const P0=outline(bk.p),b0=bbox(P0);const I0=legInfo(P0,b0);const rw=I0.row(b0[1]+(b0[3]-b0[1])*0.02);bTop=rw?rw[1]-rw[0]:0;}
       const isYoke=i=>bTop&&Math.abs(i.w-bTop)<bTop*0.22&&i.h<i.w*0.6&&i.h>15&&!(Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5);
       // 겹쳐 입는 스커트: 넓고 큰 판(바지 위) — 이름에 '뒤'가 있으면 뒤
-      const sk=info.filter(i=>!bases.includes(i.p.base)&&!SKIPN.test(nm(i))&&i.w>i.h*0.7&&i.area>maxA*0.35&&!i.p.mir);const skB=sk.find(i=>/뒤/.test(nm(i)))||(sk.length>1?sk.slice().sort((a,b)=>b.w-a.w)[0]:null);
-      for(const i of info){let r='none';if(i.p.base===bases[0])r=i.p.mir?'pantsBL':'pantsBR';else if(i.p.base===bases[1])r=i.p.mir?'pantsFL':'pantsFR';else if(SKIPN.test(nm(i)))r='none';else if(sk.includes(i)||(i.half&&sk.some(k=>k.p.base===i.p.base&&k.half)))r=(skB&&i.p.base===skB.p.base)?'skirtB':'skirtF';else if(isYoke(i))r='yoke';
+      const sk=info.filter(i=>!bases.includes(grpOf(i.p.base))&&!SKIPN.test(nm(i))&&i.w>i.h*0.7&&i.area>maxA*0.35&&!i.p.mir);const skB=sk.find(i=>/뒤/.test(nm(i)))||(sk.length>1?sk.slice().sort((a,b)=>b.w-a.w)[0]:null);
+      for(const i of info){let r='none';const tw=twinOf[i.p.base]!=null,lf=tw?!i.p.mir:i.p.mir,gb=grpOf(i.p.base);if(gb===bases[0])r=lf?'pantsBL':'pantsBR';else if(gb===bases[1])r=lf?'pantsFL':'pantsFR';else if(SKIPN.test(nm(i)))r='none';else if(sk.includes(i)||(i.half&&sk.some(k=>k.p.base===i.p.base&&k.half)))r=(skB&&i.p.base===skB.p.base)?'skirtB':'skirtF';else if(isYoke(i))r='yoke';
         else if(r==='none'&&Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5)r='band';R[i.p.id]=r;}
       // 허리밴드가 반전 짝만 있으면 그걸로
       if(!Object.values(R).includes('band')){const bi=info.find(i=>Math.max(i.w,i.h)>450&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*6);if(bi)R[bi.p.id]='band';}

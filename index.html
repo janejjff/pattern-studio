@@ -2210,10 +2210,12 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
           if(ps.mode===4)ps.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}
         g2.putImageData(id,0,0);g2.globalCompositeOperation='destination-in';g2.drawImage(e.art,0,0);e.artLayers=e.art;e.art=c2;}catch(err){}}
     if(e.art){const M=maskFrom(e.art,G,'art');M.src=e.art;M.mode='art';const bb=maskBB(M);if(bb)Ms.push([M,bb]);}}
-    const dpi=(e.psd.dpi>20&&!opt.grade)?e.psd.dpi:0;const sF=M=>dpi?M.sc*(e.psd.ds||1)*dpi/25.4:0;const coarse=[];for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.preArt?null:e.f.name,true,sF(M));if(r)coarse.push({p,M,mb,sc:r.sc});}}
+    const dpi=(e.psd.dpi>20&&!opt.grade)?e.psd.dpi:0;const sF=M=>dpi?M.sc*(e.psd.ds||1)*dpi/25.4:0;const coarse=[];for(const p of P){for(const [M,mb] of Ms){const hn=e.preArt?null:e.f.name;let r=matchPieceFile(M,mb,p,hn,true,sF(M)),free=false;
+      // dpi로 정한 크기가 안 맞으면(도안 여유 폭이 다르게 저장된 PSD 등) 크기를 자유롭게 맞춰서도 비교
+      if(sF(M)){const r2=matchPieceFile(M,mb,p,hn,true,0);if(r2&&(!r||r2.sc>r.sc+0.02)){r=r2;free=true;}}if(r)coarse.push({p,M,mb,sc:r.sc,free});}}
     let sFx=sF;if(dpi&&!coarse.length){sFx=()=>0;for(const p of P){for(const [M,mb] of Ms){const r=matchPieceFile(M,mb,p,e.preArt?null:e.f.name,true,0);if(r)coarse.push({p,M,mb,sc:r.sc});}}e.noDpi=true;}
     coarse.sort((x,y)=>y.sc-x.sc);const top=[];for(const c of coarse){if(top.length>=4)break;if(!top.some(t=>t.p===c.p&&t.M===c.M))top.push(c);}
-    for(const c of top){const r=matchPieceFile(c.M,c.mb,c.p,e.preArt?null:e.f.name,false,sFx(c.M));if(r)cands.push({e,p:c.p,...r,M:c.M});}
+    for(const c of top){const r=matchPieceFile(c.M,c.mb,c.p,e.preArt?null:e.f.name,false,c.free?0:sFx(c.M));if(r)cands.push({e,p:c.p,...r,M:c.M,free:c.free});}
     msg(`PSD 모양 비교 중… ${entries.indexOf(e)+1}/${entries.length}`);await new Promise(r=>setTimeout(r,0));}
   cands.sort((a,b)=>b.sc-a.sc);const usedF=new Set(),usedP=new Set(),res=[];
   for(const c of cands){if(usedF.has(c.e)||usedP.has(c.p.id)||c.iou<0.45)continue;usedF.add(c.e);usedP.add(c.p.id);res.push(c);}
@@ -2221,7 +2223,7 @@ async function importPiecePSDs(entries,opt){opt=opt||{};// entries:[{f,psd}]
   for(const c of res){const {e,p}=c;if(!e.art)continue;let M=c.M;if(M.rot&&M.src)e.art=M.src;const face=faceArt(p),fb=bbox(face);
     // precise refinement at high resolution (anisotropic scale + sub-pixel shift), dpi-locked scale when it agrees
     if(!c.forced&&M.src){msg('모양 정밀 맞춤 중… '+e.f.name);await new Promise(r=>setTimeout(r,0));const G2=1000;const M2=maskFrom(M.src,G2,M.mode);M2.sc=M2.sc;const f=M2.sc/M.sc;const poly=c.T.poly;
-      let sx=c.s*f,sy=c.s*f,tx=c.tx*f,ty=c.ty*f;const dpi=(e.noDpi||opt.grade)?0:e.psd.dpi;
+      let sx=c.s*f,sy=c.s*f,tx=c.tx*f,ty=c.ty*f;const dpi=(e.noDpi||opt.grade||c.free)?0:e.psd.dpi;
       if(dpi>20){const sd=M2.sc*(e.psd.ds||1)*dpi/25.4;if(true){const cx=tx+sx*(bbox(poly)[0]+bbox(poly)[2])/2,cy=ty+sy*(bbox(poly)[1]+bbox(poly)[3])/2;sx=sy=sd;tx=cx-sd*(bbox(poly)[0]+bbox(poly)[2])/2;ty=cy-sd*(bbox(poly)[1]+bbox(poly)[3])/2;c.dpiLock=true;}}
       let best=polyMaskIoU(M2,poly,[sx,tx,ty,sy]);const pb=bbox(poly),pcx=(pb[0]+pb[2])/2,pcy=(pb[1]+pb[3])/2;
       for(const st of [3,1.5,0.75,0.35,0.15]){let imp=true,gd=0;while(imp&&gd++<10){imp=false;const mv=[[0,0,st,0],[0,0,-st,0],[0,0,0,st],[0,0,0,-st]];if(!c.dpiLock)mv.push([0.004*st,0,0,0],[-0.004*st,0,0,0],[0,0.004*st,0,0],[0,-0.004*st,0,0]);
@@ -2912,7 +2914,9 @@ function vbCommit(){clearTimeout(_vbT);if(_vbRaf){cancelAnimationFrame(_vbRaf);_
 function wptVB(e){const r=_vb0?{left:_vb0.L,top:_vb0.T,width:_vb0.W}:svg.getBoundingClientRect();return [S.vb.x+(e.clientX-r.left)/r.width*S.vb.w,S.vb.y+(e.clientY-r.top)/r.width*S.vb.w];}
 
 // ---------- mod37: 한 PSD에 여러 피스가 있으면 덩어리별로 나눠서 각각 패턴에 자동 연결 ----------
-function psdArtFull(psd){const artF=L=>!isLineL(L)&&!isBgL(L);artF.flat=true;let art=psdCanvasOf(psd,artF);if(!art)return null;
+function psdArtFull(psd){const artF=L=>!isLineL(L)&&!isBgL(L);artF.flat=true;let art=psdCanvasOf(psd,artF);
+  // 레이어를 한 장으로 합쳐 이름이 '재단선·기준선' 등으로 남은 경우: 크게 덮는 레이어를 도안으로
+  if(!art){const big=L=>L.w*L.h>psd.W*psd.H*0.25;big.flat=true;art=psdCanvasOf(psd,big);}if(!art)return null;
   if(psd.comp&&psd.layers.some(L=>!L.isGroup&&L.w>0)){try{const P=psd.comp;const c2=document.createElement('canvas');c2.width=art.width;c2.height=art.height;const g2=c2.getContext('2d');const id=g2.createImageData(c2.width,c2.height),D=id.data;
     const sx=psd.W/c2.width,sy=psd.H/c2.height;for(let y=0;y<c2.height;y++){const Y=Math.min(psd.H-1,Math.floor((y+0.5)*sy))*psd.W;for(let x=0;x<c2.width;x++){const i=Y+Math.min(psd.W-1,Math.floor((x+0.5)*sx)),o=(y*c2.width+x)*4;
       if(psd.mode===4)psd.conv(P[0][i],P[1][i],P[2][i],P[3]?P[3][i]:255,D,o);else{D[o]=P[0][i];D[o+1]=P[1][i];D[o+2]=P[2][i];}D[o+3]=255;}}
@@ -2947,7 +2951,10 @@ function splitPSDPieces(e){let art;try{art=psdArtFull(e.psd);}catch(err){return 
     // keep only this component (other pieces' edges inside the crop are removed)
     const mk=document.createElement('canvas');mk.width=gw;mk.height=gh;const mg=mk.getContext('2d');const mi=mg.createImageData(gw,gh);for(let i=0;i<gw*gh;i++)if(lab[i]===cp.id)mi.data[i*4+3]=255;mg.putImageData(mi,0,0);
     cg.globalCompositeOperation='destination-in';cg.imageSmoothingEnabled=true;cg.drawImage(mk,X0*s,Y0*s,(X1-X0)*s,(Y1-Y0)*s,0,0,cc.width,cc.height);
-    const nm=e.f.name.replace(/\.ps[db]$/i,'')+` #${k+1}`;return {f:{name:nm+'.psd'},psd:e.psd,preArt:cc};});}
+    const nm=e.f.name.replace(/\.ps[db]$/i,'')+` #${k+1}`;return {f:{name:nm+'.psd'},psd:e.psd,preArt:cc};})
+    // 칠하지 않은 피스(면 색 #ff00ff 그대로)는 빼서, 칠한 쪽이 피스에 맞춰지게
+    .filter(pt=>{try{const c=pt.preArt,t=document.createElement('canvas'),k=Math.min(1,200/Math.max(c.width,c.height));t.width=Math.max(1,Math.round(c.width*k));t.height=Math.max(1,Math.round(c.height*k));const tg=t.getContext('2d',{willReadFrequently:true});tg.drawImage(c,0,0,t.width,t.height);const d=tg.getImageData(0,0,t.width,t.height).data;let op=0,pk=0;
+      for(let i=0;i<d.length;i+=4){if(d[i+3]<128)continue;op++;if(d[i]>200&&d[i+1]<70&&d[i+2]>200)pk++;}return op>0&&pk/op<0.9;}catch(err){return true;}});}
 // ---------- mod38: 선명하게 (언샤프 마스크) — 선택한 도안 레이어 ----------
 function unsharp(src,dst,amt,rad,thr){const W=src.width,H=src.height;const b=document.createElement('canvas');b.width=W;b.height=H;const bg=b.getContext('2d',{willReadFrequently:true});bg.filter=`blur(${rad}px)`;bg.drawImage(src,0,0);
   const S0=src.getContext('2d',{willReadFrequently:true}).getImageData(0,0,W,H).data,B0=bg.getImageData(0,0,W,H).data;const g=dst.getContext('2d');const out=g.createImageData(W,H),O=out.data;const k=amt/100;

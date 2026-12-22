@@ -3598,11 +3598,25 @@ function bodyDepth(x,y){let z=0;const T=torsoAt(y);if(T&&Math.abs(x)<T[0])z=Math
   for(const side of [-1,1]){const [a,b]=shSeg(side);const ab=[b[0]-a[0],b[1]-a[1]];let t=((x-a[0])*ab[0]+(y-a[1])*ab[1])/(ab[0]**2+ab[1]**2);t=Math.max(0,Math.min(1,t));const d=Math.hypot(x-a[0]-ab[0]*t,y-a[1]-ab[1]*t);const rr=SHC.r+(SHC.r2-SHC.r)*t;if(d<rr)z=Math.max(z,Math.sqrt(rr**2-d*d));}
   if(BODY.bust&&T&&Math.abs(x)<T[0])z=Math.max(z,T[1]*Math.sqrt(1-(x/T[0])**2)+bustZ(x,y));
   if(y>1420&&y<BODY.neck&&Math.abs(x)<58)z=Math.max(z,Math.sqrt(58*58-x*x));return z;}
+// 몸판 첫 배치: 둥근 원통(R=205) 대신 실제 몸통 단면(가슴 높이)에 맞춘 타원에 감음 — 옷 둘레만큼 여유를 고르게
+function torsoEll(){const key=(V.man&&V.man.key)+':'+[...V.segs.keys()].join(',')+':'+BODY.sh;if(V._ell&&V._ell.key===key)return V._ell;
+  const y=BODY.sh-170;let zmin=-1e9,zmax=1e9;if(V.man){let z0=null,z1=null;for(let z=-320;z<=320;z+=4){if(sdfAt(0,y,z)<0){if(z0==null)z0=z;z1=z;}}if(z0!=null){zmin=z0;zmax=z1;}}
+  const T=torsoAt(y)||[170,110];const hw=T[0];let cz=0,hd=T[1];if(zmin>-1e8){cz=(zmin+zmax)/2;hd=(zmax-zmin)/2;}
+  // 옷 둘레: 몸판들의 가슴 높이(위에서 35%) 가로 폭 합
+  let C=0;for(const [k,o] of V.segs){const r=V.roles[k]||'';if(!/^(front|back)/.test(r))continue;const P=o.P,bb=bbox(P);const yy=bb[1]+(bb[3]-bb[1])*0.35;let x0=1e9,x1=-1e9;for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];if((a[1]-yy)*(c[1]-yy)<=0&&a[1]!==c[1]){const x=a[0]+(yy-a[1])/(c[1]-a[1])*(c[0]-a[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);}}if(x1>x0)C+=x1-x0;}
+  const per=(a,b)=>Math.PI*(3*(a+b)-Math.sqrt((3*a+b)*(a+3*b)));
+  // 가로 반폭은 예전 원통과 같게(소매·진동 위치 유지), 앞뒤 깊이만 둘레에 맞추고 몸 중심(앞뒤)에 맞춤
+  const a=205;let b=205;if(C>0){let lo=hd+15,hi=400;for(let i=0;i<40;i++){const m=(lo+hi)/2;if(per(a,m)<C*0.98)lo=m;else hi=m;}b=Math.min(205,lo);}
+  const N=720,L=new Float64Array(N+1);for(let i=1;i<=N;i++){const t0=(i-1)/N*2*Math.PI,t1=i/N*2*Math.PI;L[i]=L[i-1]+Math.hypot(a*(Math.sin(t1)-Math.sin(t0)),b*(Math.cos(t1)-Math.cos(t0)));}
+  return V._ell={key,a,b,cz,L,N,P:L[N]};}
+function ellAt(base,s,y){const c=ellAt0(base,s,y);const t=Math.max(0,Math.min(1,(y-(BODY.sh-280))/160)),k=t*t*(3-2*t);if(k<=0)return c;const a=(base?Math.PI:0)+s/205,o=[205*Math.sin(a),y,205*Math.cos(a)];return [c[0]+(o[0]-c[0])*k,y,c[2]+(o[2]-c[2])*k];}
+function ellAt0(base,s,y){const E=torsoEll();const Lb=base?E.P/2:0;let u=(Lb+s)%E.P;if(u<0)u+=E.P;let lo=0,hi=E.N;while(lo<hi){const m=(lo+hi)>>1;if(E.L[m]<u)lo=m+1;else hi=m;}const i=Math.max(1,lo),f=(u-E.L[i-1])/((E.L[i]-E.L[i-1])||1);const t=(i-1+f)/E.N*2*Math.PI;
+  return [E.a*Math.sin(t),y,E.cz+E.b*Math.cos(t)];}
 function place3D(role,q,bb,flip){const w=bb[2]-bb[0],h=bb[3]-bb[1],cx=(bb[0]+bb[2])/2;const top=BODY.sh+95;
   const wrap=(R,ang0,dir,xx,yy)=>{const a=ang0+dir*xx/R;return [R*Math.sin(a),yy,R*Math.cos(a)];};
   const y=top-(q[1]-bb[1]);
-  if(role==='back'){return wrap(205,Math.PI,1,q[0]-cx,y);}
-  if(role==='front'){return wrap(205,0,1,q[0]-cx,y);}
+  if(role==='back'){return V.ellWrap!==false?ellAt(true,q[0]-cx,y):wrap(205,Math.PI,1,q[0]-cx,y);}
+  if(role==='front'){return V.ellWrap!==false?ellAt(false,q[0]-cx,y):wrap(205,0,1,q[0]-cx,y);}
   if(role==='sleeveL'||role==='sleeveR'){const side=role==='sleeveR'?1:-1;const A=armAxis(side);const R=Math.max(armR0()+6,w/(2*Math.PI));/* 닫힌 원통으로 시작 (벌어진 틈으로 팔이 빠지지 않게) */const th=(q[0]-cx)/R*side*(flip?-1:1);const t=(q[1]-bb[1])-60;
     const c=[A.s0[0]+A.dir[0]*t,A.s0[1]+A.dir[1]*t,0];const a=BODY.armAng*Math.PI/180,n=[side*Math.cos(a),Math.sin(a),0];
     return [c[0]+R*Math.cos(th)*n[0],c[1]+R*Math.cos(th)*n[1],R*Math.sin(th)];}
@@ -3685,7 +3699,7 @@ function skirtPos(role,q,bb,P,pid){const isF=role==='skirtF',w=bb[2]-bb[0];const
   if(!half){const u=(q[0]-bb[0])/w;a=(u-0.5)*Math.PI;}else{const st=straightSide(P,bb);const t=st==='L'?(q[0]-bb[0])/w:(bb[2]-q[0])/w;const sg=same.indexOf(pid)===0?1:-1;a=sg*t*Math.PI/2;}
   if(!isF)a=Math.PI-a;return [rx*Math.sin(a),Y,rz*Math.cos(a)];}
 function bodyPos(role,q,bb,st,flip,tp,P,pid){if(role==='yoke'&&pid)return yokePos(q,bb,pid);if(role&&role.startsWith('skirt')&&P)return skirtPos(role,q,bb,P,pid);if(role&&role.startsWith('pants')&&P)return pantsPos(role,q,bb,P);if(role==='band')return bandPos(q,bb,pid);if(role==='neck')return neckPos(q,bb);if(role==='hood'||role==='hoodC'||role==='collar'||role==='stand'||role==='hemband'||role==='cuff')return accPos(role,q,bb,pid);let r=null;if(/^(front|back)[LR]$/.test(role)){const isFront=role.startsWith('front');const R=205;
-    const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;const t=sg*xx/R;const ang=isFront?t:Math.PI+t;r=[R*Math.sin(ang),BODY.sh+95-(q[1]-bb[1]),R*Math.cos(ang)];}
+    const xx=(st==='L')?(q[0]-bb[0]):(bb[2]-q[0]);const sg=(st==='L')?1:-1;r=V.ellWrap!==false?ellAt(!isFront,sg*xx,BODY.sh+95-(q[1]-bb[1])):(()=>{const t=sg*xx/R;const ang=isFront?t:Math.PI+t;return [R*Math.sin(ang),BODY.sh+95-(q[1]-bb[1]),R*Math.cos(ang)];})();}
   else r=place3D(role,q,bb,flip);
   // 어깨: 앞·뒤판 윗부분을 어깨 위로 접어 넘김 (처음부터 어깨선끼리 가깝게)
   // 가슴 위쪽은 몸 표면(어깨 경사·목)에 붙여서 시작 — 목둘레 곡선은 그대로

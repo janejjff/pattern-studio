@@ -3661,9 +3661,12 @@ function accPart(role){return [...V.segs.keys()].filter(k=>V.roles[k]===role);}
 function bodyHemY(){let y=1e9;for(const [k,o] of V.segs){const r=V.roles[k]||'';if(!/^(front|back)/.test(r))continue;const bb=bbox(o.P);y=Math.min(y,BODY.sh+95-(bb[3]-bb[1]));}return y<1e8?y:BODY.sh-560;}
 // 부속 피스 첫 배치: 후드(머리 옆) · 가운데판(정수리 아치) · 칼라/스탠드(목 둘레) · 밑단 시보리(밑단 아래 고리) · 소매 시보리(손목)
 function accPos(role,q,bb,pid){const w=bb[2]-bb[0],h=bb[3]-bb[1],p=S.pieces.find(x=>x.id===pid);const same=accPart(role),idx=Math.max(0,same.indexOf(pid));
+  // 후드는 머리(타원체)에 처음부터 씌워서 시작 — 종이접기처럼
+  const Hd=BODY.head||{y0:BODY.sh+150,top:BODY.sh+370,z:40,rx:90,rz:110};const hcy=(Hd.y0+Hd.top)/2+10,hRy=(Hd.top-Hd.y0)/2+35,hRx=Hd.rx+30,hRz=Hd.rz+30,hcz=Hd.z;
   if(role==='hood'){const fs=hoodFace(pid);const sg=(fs==='L'?1:-1)*(p&&p.mir?-1:1);const side=same.length>=2?(idx===0?1:-1):sg;const zf=(fs==='L'?(q[0]-bb[0]):(bb[2]-q[0]));
-    return [side*95,BODY.sh+70+(bb[3]-q[1]),105-zf];}
-  if(role==='hoodC'){const lng=w>=h,L=lng?w:h,u=lng?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=lng?(q[1]-bb[1]-h/2):(q[0]-bb[0]-w/2);const r=L/Math.PI,th=Math.PI*u;const cz=105-r;return [v,BODY.sh+70+r*0.9*Math.sin(th),cz+r*Math.cos(th)];}
+    const z=hcz+hRz+10-zf*(2*hRz+20)/Math.max(w,1),y=BODY.sh+55+(bb[3]-q[1])*(hcy+hRy-BODY.sh-55)/Math.max(h,1);const ty=Math.max(0,1-((y-hcy)/hRy)**2),tz=z<hcz?((z-hcz)/hRz)**2:0;
+    let x=hRx*Math.sqrt(Math.max(0,ty-tz));if(y<hcy)x=Math.max(x,72);return [side*Math.max(14,x),y,z];}
+  if(role==='hoodC'){const lng=w>=h,u=lng?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=lng?(q[1]-bb[1]-h/2):(q[0]-bb[0]-w/2);const th=(0.12+0.95*u)*Math.PI;return [v,hcy+hRy*Math.sin(th),hcz+hRz*Math.cos(th)];}
   if(role==='collar'||role==='stand'){const lng=w>=h,L=lng?w:h,u=lng?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=lng?(bb[3]-q[1]):(q[0]-bb[0]);const R=Math.max(68,L/(2*Math.PI));const a=Math.PI+u*2*Math.PI;return [R*1.1*Math.sin(a),BODY.sh+40+(role==='collar'?25:0)+v*0.9,R*Math.cos(a)];}
   if(role==='hemband'){const lng=w>=h,u=lng?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=lng?(q[1]-bb[1]):(q[0]-bb[0]);const Y=bodyHemY(),T=torsoAt(Math.max(Y,900))||[170,120];
     const a=same.length>=2?(idx===0?1:-1)*u*Math.PI:Math.PI+u*2*Math.PI;return [(T[0]+30)*Math.sin(a),Y-(lng?(bb[3]-q[1]):v),(T[1]+30)*Math.cos(a)];}
@@ -3849,7 +3852,7 @@ const _b64=(b,T)=>{const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<
 function applyMan(t){const M=window.MANNEQUIN&&window.MANNEQUIN[t];if(!M){V.man=null;return false;}
   if(!M._dec){M._dec={pos:_b64(M.pos,Float32Array),idx:_b64(M.idx,Uint16Array),sdf:_b64(M.sdf,Int8Array)};}
   const P=M.par;V.man={...M._dec,lo:M.lo,h:M.h,dims:M.dims,key:t};
-  TORSO.length=0;for(const r of P.torso){let hw=r[1];/* 겨드랑이 위 단면엔 어깨·팔이 붙어 넓게 잡힘 → 어깨점 안쪽으로 제한 */if(r[0]>P.sh-120)hw=Math.min(hw,P.armS0[0]-28-(r[0]-(P.sh-120))*0.35);TORSO.push([r[0],hw,r[2]]);}BODY.sh=P.sh;BODY.rx=P.rx;BODY.armAng=P.armAng;BODY.armLen=P.armLen;BODY.armR=P.armR;BODY.wristK=P.wristK;BODY.armS0=P.armS0;BODY.bust=null;BODY.neck=P.neckY-10;
+  TORSO.length=0;for(const r of P.torso){let hw=r[1];/* 겨드랑이 위 단면엔 어깨·팔이 붙어 넓게 잡힘 → 어깨점 안쪽으로 제한 */if(r[0]>P.sh-120)hw=Math.min(hw,P.armS0[0]-28-(r[0]-(P.sh-120))*0.35);TORSO.push([r[0],hw,r[2]]);}BODY.sh=P.sh;BODY.rx=P.rx;BODY.armAng=P.armAng;BODY.armLen=P.armLen;BODY.armR=P.armR;BODY.wristK=P.wristK;BODY.armS0=P.armS0;BODY.bust=null;BODY.neck=P.neckY-10;BODY.head=P.headTop?{y0:P.neckY,top:P.headTop,z:P.headZ,rx:P.headX,rz:P.headZr}:null;
   Object.assign(LEG,{x0:P.leg.x0,y0:P.leg.y0,x1:P.leg.x1,y1:P.leg.y1,r0:P.leg.r0,r1:P.leg.r1});V.armFit=null;return true;}
 function sdfAt(x,y,z){const m=V.man,[nx,ny,nz]=m.dims,h=m.h;let fx=(x-m.lo[0])/h,fy=(y-m.lo[1])/h,fz=(z-m.lo[2])/h;if(fx<0||fy<0||fz<0||fx>nx-1.001||fy>ny-1.001||fz>nz-1.001)return 127;
   const ix=fx|0,iy=fy|0,iz=fz|0,ax=fx-ix,ay=fy-iy,az=fz-iz,S=m.sdf,I=(a,b,c)=>S[(c*ny+b)*nx+a];

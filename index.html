@@ -3174,7 +3174,7 @@ if(window.native&&native.checkUpdate)(async()=>{
 // ---------- 3D 미리보기: 봉제선 연결 + 도안 입힌 옷 ----------
 (function(){
 const V={open:false,seams:[],roles:{},segs:null,selA:[],selB:[],pick:null,sim:null,three:null,run:false,raf:0,tex:new Map()};
-window.V3D=V;V._dbgRestart=n=>{V.sim=buildSimBest();for(let i=0;i<n;i++)step(V.sim);syncMeshes();V.run=false;};V._P2=(pid,q)=>P2(pid,q);
+window.V3D=V;V._step=step;V._fine=async lv=>{V.qual=lv;V.run=false;await startFine();V.run=false;const t=performance.now();while(V.sim.t<fineFrames(V.sim))fineTick(200);V.run=false;return [V.sim.N,Math.round(performance.now()-t),V.sim.v];};V._studio=n=>{V.studio=false;cancelAnimationFrame(V.raf);V.accN=0;camSet();const c=V.three.r.domElement;for(let i=0;i<n;i++)studioSample(c.width,c.height);studioShow();};V._dbgRestart=n=>{V.sim=buildSimBest();for(let i=0;i<n;i++)step(V.sim);syncMeshes();V.run=false;};V._P2=(pid,q)=>P2(pid,q);
 const $$=id=>document.getElementById(id);
 // ── 피스 외곽선 정리: 재단선(shape0)을 반시계 방향으로, 노치 가시·짧은 꺾임 제거
 // 봉제선(완성선): 재단선 안쪽에 시접만큼 들어와 있는 닫힌 선. 있으면 3D는 이 선으로 꿰매고 시접은 안으로 접힌 것으로 봄(겉에서 안 보임)
@@ -3419,9 +3419,12 @@ function labelEdges(pid){const o=V.segs.get(pid);if(!o)return {};const role=V.ro
 function edgeSide(g){try{const o=V.segs.get(g.pid),role=V.roles[g.pid],bb=bbox(o.P),st=straightSide(o.P,bb);const m=segMid(g);const p=bodyPos(role,m,bb,st,false,topProf(o.P,bb),o.P,g.pid);return p?Math.sign(p[0]):0;}catch(e){return 0;}}
 function specSeams(){const kindOf=r=>/^front/.test(r)?'front':/^back/.test(r)?'back':/^sleeve/.test(r)?'sleeve':/^pantsF/.test(r)?'pantsF':/^pantsB/.test(r)?'pantsB':/^skirtF/.test(r)?'skirtF':/^skirtB/.test(r)?'skirtB':r;
   const mode=Object.values(V.roles).some(r=>/^(pants|skirt)/.test(r))?'bottom':'top';const rules=mode==='bottom'?SEAM_SPEC.pants.concat(SEAM_SPEC.skirt):SEAM_SPEC.top;
-  const E=[];for(const [pid] of V.segs){const r=V.roles[pid]||'none';if(r==='none'||r==='patch')continue;const lab=labelEdges(pid);for(const k in lab)for(const g of lab[k])E.push({g,pid,kind:kindOf(r),name:k,side:edgeSide(g)});}
+  const E=[];for(const [pid] of V.segs){const r=V.roles[pid]||'none';if(r==='none'||r==='patch')continue;const lab=labelEdges(pid);for(const k in lab)for(const g of lab[k])E.push({g,pid,kind:kindOf(r),name:k,side:/^pants/.test(r)?legSign(pid):edgeSide(g)});}
   const used=new Set(),out=[],sid=g=>g.pid+':'+g.k;const free=e=>!used.has(sid(e.g));const pick=(kind,name,side,notPid)=>E.filter(e=>e.kind===kind&&e.name===name&&free(e)&&(side==null||e.side===side||!e.side)&&e.pid!==notPid);
   for(const [lbl,ka,na,...B] of rules){
+    // 바지 옆선·안쪽 다리선: 앞뒤에서 나뉜 개수가 달라도(무릎 등) 같은 다리끼리 위→아래 순서로 통째로 잇기
+    if(ka==='pantsF'&&B[0]==='pantsB'){const top=l=>l.sort((x,y)=>segMid(x.g)[1]-segMid(y.g)[1]),done=new Set();for(const a of pick(ka,na,null)){if(done.has(a.pid))continue;done.add(a.pid);const As=top(pick(ka,na,null).filter(e=>e.pid===a.pid));const pb=pick('pantsB',B[1],a.side).map(e=>e.pid)[0];if(!pb)continue;const Bs=top(pick('pantsB',B[1],a.side).filter(e=>e.pid===pb));
+        const ta=As.reduce((t,e)=>t+e.g.L,0),tb=Bs.reduce((t,e)=>t+e.g.L,0);if(As.length>4||Bs.length>4||Math.abs(ta-tb)>Math.max(ta,tb)*0.25)continue;As.concat(Bs).forEach(e=>used.add(sid(e.g)));out.push({A:As.map(e=>sid(e.g)),B:Bs.map(e=>sid(e.g)),spec:lbl});}}
     if(typeof B[0]==='string'){const [kb,nb]=B;const selfPair=ka===kb&&na!==nb,midPair=ka===kb&&na===nb;if(selfPair&&/^(neck|hemband|cuff|band)$/.test(ka)&&new Set(E.filter(e=>e.kind===ka).map(e=>e.pid)).size>(ka==='cuff'?2:1)&&ka!=='cuff')continue;for(const a of pick(ka,na,null)){if(!free(a))continue;
         // 같은 이름끼리(밑위·앞뒤중심): 다른 피스·반대쪽 / 다른 이름 같은 종류(소매 밑선·밴드 끝): 같은 피스 / 그 외: 같은 쪽
         let cands=pick(kb,nb,(selfPair||midPair)?null:a.side,midPair?a.pid:null).filter(b=>b!==a&&(!selfPair||b.pid===a.pid));
@@ -3738,8 +3741,13 @@ function fabricMat(pc,tex){const k=fabricKind(pc),F=FABRICS[k]||FABRICS.jersey;c
   if(F.tile){const fb=bbox(faceArt(pc.p));const nt=new THREE.CanvasTexture(fabricNormal(k));nt.anisotropy=8;nt.wrapS=nt.wrapT=THREE.RepeatWrapping;o.normalMap=nt;o.normalScale=new THREE.Vector2(F.sc,F.sc);o._rep=[(fb[2]-fb[0])/F.tile,(fb[3]-fb[1])/F.tile];}
   const rep=o._rep;delete o._rep;let m;if(F.sheen){o.sheen=F.sheen;o.sheenRoughness=0.9;o.sheenColor=new THREE.Color(0x888888);m=new THREE.MeshPhysicalMaterial(o);}else m=new THREE.MeshStandardMaterial(o);
   // three r149는 노멀맵에 따로 반복을 못 줘서, 셰이더에서 노멀맵 좌표만 원단 결 크기로 반복
-  if(rep){m.onBeforeCompile=sh=>{sh.uniforms.nRep={value:new THREE.Vector2(rep[0],rep[1])};sh.fragmentShader='uniform vec2 nRep;\n'+sh.fragmentShader.replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.replace('texture2D( normalMap, vUv )','texture2D( normalMap, vUv*nRep )'));};m.customProgramCacheKey=()=>'fab';}
+  if(rep){m.onBeforeCompile=sh=>{sh.uniforms.nRep={value:new THREE.Vector2(rep[0],rep[1])};sh.fragmentShader='uniform vec2 nRep;\n'+sh.fragmentShader.replace('#include <normal_fragment_maps>',THREE.ShaderChunk.normal_fragment_maps.split('texture2D( normalMap, vUv )').join('texture2D( normalMap, vUv*nRep )'));};m.customProgramCacheKey=()=>'fab';}
   return m;}
+// 봉제 전 길이 → 실제 목표 길이 (소매 늘림·밴드 줄임·시보리 오므림 반영)
+function restLen(pc,qa,qb){const ex=qb[0]-qa[0],ey=qb[1]-qa[1],L=Math.hypot(ex,ey);if(!(L>0))return L;const X2=ex*ex/(L*L),Y2=ey*ey/(L*L);let Lr=L;const stx=pc.stretch||1;if(stx>1)Lr=L*(1+(stx-1)*X2);
+  if(pc.shrink){const bw=pc.bb[2]-pc.bb[0]>=pc.bb[3]-pc.bb[1];Lr*=1-(1-pc.shrink)*(bw?X2:Y2);}
+  if(S.v3d&&S.v3d.rib&&/^(front|back|sleeve)/.test(pc.role)){const band=Math.min(55,(pc.bb[3]-pc.bb[1])*0.12),y0=pc.bb[3]-band;if(qa[1]>y0&&qb[1]>y0){const f=Math.min(1,((qa[1]+qb[1])/2-y0)/band*1.6);Lr=L*(1-0.4*X2*f);}}
+  return Lr;}
 function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=V.pdist||14;let seamD=0;const pieces=[];const X=[];const pinfo=new Map();
   V.mode=Object.values(V.roles).some(r=>r.startsWith('pants')||r.startsWith('skirt'))?'pants':'top';V.waistY=null;
   // 봉제가 하나도 없는 피스는 3D에 넣지 않음 (붙을 데가 없어 떨어짐) — 주머니는 '주머니(올리기)'로
@@ -3762,34 +3770,33 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=V.pdist||14;let se
   const N=X.length/3;const Xp=new Float32Array(X),Xo=new Float32Array(X);
   // 거리 제약: 삼각형 변 (원래 2D 길이)
   const ek=new Set(),E=[],SLm=[],CMP=[];for(const pc of pieces){for(const t of pc.tris)for(const [a,b] of [[t[0],t[1]],[t[1],t[2]],[t[2],t[0]]]){const k=a<b?a*1e6+b:b*1e6+a;if(ek.has(k))continue;ek.add(k);const qa=pc.M.pts[a-pc.off],qb=pc.M.pts[b-pc.off];const ex=qb[0]-qa[0],ey=qb[1]-qa[1],L=Math.hypot(ex,ey);
-    // 원단 결: 세로(경사)·가로(위사) 방향은 거의 안 늘어나고, 사선(바이어스)은 잘 늘어남
-    const c2=L>0?Math.abs((ex*ex-ey*ey)/(L*L)):1;let Lr=L;const stx=pc.stretch||1;if(stx>1&&L>0){const hz=ex*ex/(L*L);Lr=L*(1+(stx-1)*hz);}if(pc.shrink&&L>0){const bw=pc.bb[2]-pc.bb[0]>=pc.bb[3]-pc.bb[1];const hz=bw?ex*ex/(L*L):ey*ey/(L*L);Lr=Lr*(1-(1-pc.shrink)*hz);}
-    // 시보리 밑단·소매단: 아래쪽 띠의 가로 길이를 줄여 오므라들며 주름이 잡히게
-    if(S.v3d&&S.v3d.rib&&/^(front|back|sleeve)/.test(pc.role)){const band=Math.min(55,(pc.bb[3]-pc.bb[1])*0.12),y0=pc.bb[3]-band;if(qa[1]>y0&&qb[1]>y0&&L>0){const hz=ex*ex/(L*L),f=Math.min(1,((qa[1]+qb[1])/2-y0)/band*1.6);Lr=L*(1-0.4*hz*f);}}
+    const Lr=restLen(pc,qa,qb);
     {const F=FAB_PHYS[fabricKind(pc)]||FAB_PHYS.jersey;const cx=L>0?ex*ex/(L*L):0,cy=L>0?ey*ey/(L*L):0;/* 경사(세로)·위사(가로)·바이어스 */const k=F.shear+(F.warp-F.shear)*cy*cy+(F.weft-F.shear)*cx*cx;E.push(a,b,Lr,Math.max(0.05,k));CMP.push(/^(hemband|cuff|neck|band)$/.test(pc.role)?1:0.5);SLm.push(1+(F.limW-1)*cy+(F.limF-1)*cx+0.25*(1-cx-cy)*(1-Math.max(cx,cy)));}}}
   // 굽힘(약하게): 삼각형 쌍의 마주보는 꼭짓점
   const em=new Map(),Bd=[];for(const pc of pieces)for(const t of pc.tris)for(const [a,b,c] of [[t[0],t[1],t[2]],[t[1],t[2],t[0]],[t[2],t[0],t[1]]]){const k=a<b?a*1e6+b:b*1e6+a;if(em.has(k)){const d=em.get(k);const qc=pc.M.pts[c-pc.off],qd=pc.M.pts[d-pc.off];Bd.push(c,d,Math.hypot(qc[0]-qd[0],qc[1]-qd[1]));}else em.set(k,c);}
   // 봉제 제약: A쪽 외곽점 ↔ B쪽 같은 비율 위치 (방향은 반대로)
-  const SP=[];
+  const SP=[],SD=[],SX=[];
   for(const sm of V.seams){const side=ids=>{const out=[];let tot=0;for(const id of ids){const s=segById(id);if(!s)continue;const pc=pinfo.get(s.pid);if(!pc)continue;const s0=sAt(pc.M,pc.P,s.pts[0]),s1=sAt(pc.M,pc.P,s.pts[s.pts.length-1]);let len=s1-s0;if(len<0)len+=pc.M.tot;out.push({pc,s0,len});tot+=len;}return {out,tot};};
     // 변이 여러 개인 쪽(소매산↔앞·뒤 진동, 허리밴드↔바지 허리 4개, 직접 여러 개 고른 경우)은 순서·방향을 바꿔 보며 처음 배치에서 가장 가까운 짝으로
     let ia=sm.A,ib=sm.B;if(ia.length>1&&ib.length===1){ia=sm.B;ib=sm.A;}
     const A0=side(ia);if(!A0.out.length)continue;
     const perms=a=>{if(a.length<=1)return [a];if(a.length>4)return [a];const out=[];a.forEach((x,i)=>{for(const r of perms(a.filter((_,j)=>j!==i)))out.push([x,...r]);});return out;};
-    const md=c=>{let t=0;for(let i=0;i<c.length;i+=2){const a=c[i]*3,b=c[i+1]*3;t+=Math.hypot(X[a]-X[b],X[a+1]-X[b+1],X[a+2]-X[b+2]);}return t;};let bestC=null,bestD=1e18;
+    const md=c=>{let t=0;for(let i=0;i<c.length;i+=2){const a=c[i]*3,b=c[i+1]*3;t+=Math.hypot(X[a]-X[b],X[a+1]-X[b+1],X[a+2]-X[b+2]);}return t;};let bestC=null,bestD=1e18,bestS=null;
     const flipsOf=(L,fixFirst)=>{const k=L.length,res=[];for(let m=0;m<(1<<k);m++){if(fixFirst&&(m&1))continue;res.push(L.map((g,i)=>({...g,rev:!!(m>>i&1)})));}return res;};
-    const As=flipsOf(A0.out,true);const Bc=[];for(const ord of perms(ib)){const Bs=side(ord);if(!Bs.out.length||Bs.out.length!==ord.length)continue;Bc.push(...flipsOf(Bs.out,false));}
+    const As=flipsOf(A0.out,true);const Bc=[];for(const ord of perms(ib)){const Bs=side(ord);if(!Bs.out.length||Bs.out.length!==ord.length)continue;Bc.push(...flipsOf(Bs.out,false));
+      // 고리로 도는 띠(넥밴드·밑단 시보리)는 이음선이 뒤 가운데: 뒤판 변을 반으로 나눠 양 끝에 배치
+      if(A0.out.length===1&&/^(neck|hemband)$/.test(A0.out[0].pc.role)&&Bs.out[0].pc.role==='back'&&Bs.out.length<4){const [g,...rest]=Bs.out,hf=g.len/2,a={...g,len:hf},b={...g,s0:g.s0+hf,len:hf};for(const rv of [false,true])for(const rs of flipsOf(rest,false))Bc.push([{...(rv?a:b),rev:rv},...rs,{...(rv?b:a),rev:rv}]);}}
     for(const segsA of As)for(const segsB of Bc){const At=segsA.reduce((t,g)=>t+g.len,0),Bt=segsB.reduce((t,g)=>t+g.len,0);const nS=Math.max(4,Math.round(Math.max(At,Bt)/h));const c=[];
-      for(let i=0;i<=nS;i++){const f=i/nS;c.push(ptAtList(segsA,At,f),ptAtList(segsB,Bt,f));}const d=md(c);if(d<bestD){bestD=d;bestC=c;}}
+      for(let i=0;i<=nS;i++){const f=i/nS;c.push(ptAtList(segsA,At,f),ptAtList(segsB,Bt,f));}const d=md(c);if(d<bestD){bestD=d;bestC=c;bestS=[segsA,At,segsB,Bt];}}
     function ptAtList(L,tot,f){let u=f*tot,acc=0;for(let i=0;i<L.length;i++){const g=L[i];if(u<=acc+g.len+1e-6||i===L.length-1){const r=Math.min(g.len,u-acc);return nearestB(g,g.rev?g.s0+g.len-r:g.s0+r);}acc+=g.len;}}
-    if(bestC){SP.push(...bestC);seamD+=bestD;}
+    if(bestC){SP.push(...bestC);seamD+=bestD;SD.push(bestS);}
     function nearestB(seg,s){const M=seg.pc.M;s=((s%M.tot)+M.tot)%M.tot;let lo=0,hi=M.nb-1;while(lo<hi){const mid=(lo+hi)>>1;if(M.bs[mid]<s)lo=mid+1;else hi=mid;}let best=lo,bd=1e9;for(const k of [lo-1,lo,(lo+1)%M.nb,0,M.nb-1]){if(k<0)continue;let d=Math.abs(M.bs[k]-s);d=Math.min(d,M.tot-d);if(d<bd){bd=d;best=k;}}return seg.pc.off+best;}}
   // 앞여밈(지퍼): 왼·오른 앞판의 가운데선끼리 같은 높이로 붙임 — 봉제로 이미 이어져 있으면 생략
   if(V.closeFront!==false){const fl=pieces.find(q=>q.role==='frontL'),fr=pieces.find(q=>q.role==='frontR');
     if(fl&&fr){const ctr=pc=>{const bb=bbox(pc.P),st=straightSide(pc.P,bb),w=bb[2]-bb[0];const out=[];for(let k=0;k<pc.M.nb;k++){const q=pc.M.pts[k];const xx=st==='L'?q[0]-bb[0]:bb[2]-q[0];if(xx<w*0.025)out.push([pc.off+k,q[1]-bb[1]]);}return out.sort((a,b)=>a[1]-b[1]);};
       const A=ctr(fl),B=ctr(fr);const already=new Set();for(let i=0;i<SP.length;i++)already.add(SP[i]);
       if(A.length>3&&B.length>3&&!A.some(a=>already.has(a[0]))){const hA=A[A.length-1][1]-A[0][1],hB=B[B.length-1][1]-B[0][1];
-        for(const [ia,ya] of A){const f=(ya-A[0][1])/(hA||1);let best=B[0],bd=1e9;for(const b of B){const d=Math.abs((b[1]-B[0][1])/(hB||1)-f);if(d<bd){bd=d;best=b;}}SP.push(ia,best[0]);}}}}
+        for(const [ia,ya] of A){const f=(ya-A[0][1])/(hA||1);let best=B[0],bd=1e9;for(const b of B){const d=Math.abs((b[1]-B[0][1])/(hB||1)-f);if(d<bd){bd=d;best=b;}}SP.push(ia,best[0]);SX.push(ia,best[0]);}}}}
   // 바지는 허리에서 걸려 있게: 허리밴드(없으면 바지 허리선)가 처음 높이보다 내려가지 않게 받침
   const pin=[];for(const pc of pieces){if(!pc.role.startsWith('skirt'))continue;const bb=bbox(pc.P);for(let k=0;k<pc.M.nb;k++){const q=pc.M.pts[k];if(q[1]<bb[1]+(bb[3]-bb[1])*0.03)pin.push(pc.off+k,Xp[(pc.off+k)*3+1]);}}
   if(V.mode==='pants'){const band=pieces.find(q=>q.role==='band');
@@ -3809,7 +3816,9 @@ function buildSim(flips,xf){flips=flips||{};xf=xf||{};const h=V.pdist||14;let se
   const layer=new Float32Array(N),outer=[],inner=[];for(const pc of pieces){const sk=pc.role.startsWith('skirt');for(let i=pc.off;i<pc.off+pc.n;i++){if(sk){layer[i]=22;outer.push(i);}else inner.push(i);}}if(!outer.length)inner.length=0;
   // 자기충돌용: 점마다 피스 번호·원래(2D) 위치, 봉제선 점 표시
   const PID=new Int16Array(N),R2=new Float32Array(N*2),SEAMP=new Uint8Array(N);pieces.forEach((pc,k)=>{for(let i=0;i<pc.M.pts.length;i++){const g=pc.off+i;if(g>=N)break;PID[g]=k;R2[g*2]=pc.M.pts[i][0];R2[g*2+1]=pc.M.pts[i][1];}});for(const v of SP)SEAMP[v]=1;
-  return {pieces,N,X:Xp,Xo,E:new Float32Array(E),SLm:new Float32Array(SLm),CMP:new Float32Array(CMP),Bd:new Float32Array(Bd),SP:new Int32Array(SP),PID,R2,SEAMP,hstep:h,pin:new Float32Array(pin),patches,layer,outer,inner,t:0,seamD};}
+  // 앞·뒤 목 중심은 좌우로 밀리지 않게 (한쪽 어깨로 흘러내림 방지)
+  const ctr=[];if(V.mode==='top')for(const pc of pieces){if(!/^(front|back)/.test(pc.role))continue;for(let k=0;k<pc.M.nb;k++){const j=(pc.off+k)*3;if(Math.abs(Xp[j])<9&&Xp[j+1]>BODY.sh-150)ctr.push(pc.off+k);}}
+  return {pieces,N,ctr,X:Xp,Xo,E:new Float32Array(E),SLm:new Float32Array(SLm),CMP:new Float32Array(CMP),Bd:new Float32Array(Bd),SP:new Int32Array(SP),PID,R2,SEAMP,SD,SX,hstep:h,pin:new Float32Array(pin),patches,layer,outer,inner,t:0,seamD};}
 // 강체 정렬(Horn 쿼터니언): 소매를 진동 위치로 옮겨서 봉제선 시작 거리를 줄임
 function applyXf(T,p){const v=[p[0]-T.ca[0],p[1]-T.ca[1],p[2]-T.ca[2]],R=T.R;return [R[0]*v[0]+R[1]*v[1]+R[2]*v[2]+T.cb[0],R[3]*v[0]+R[4]*v[1]+R[5]*v[2]+T.cb[1],R[6]*v[0]+R[7]*v[1]+R[8]*v[2]+T.cb[2]];}
 function rigidFit(A,B){const n=A.length;const ca=[0,0,0],cb=[0,0,0];for(let i=0;i<n;i++)for(let c=0;c<3;c++){ca[c]+=A[i][c]/n;cb[c]+=B[i][c]/n;}
@@ -3862,6 +3871,7 @@ function step(sim){const {X,Xo,E,Bd,SP,N,CMP}=sim;sim.t++;const FP=FAB_PHYS[(S.v
       if(need>r&&r>1e-3){const f=need/r;X[j]=cx+(x-cx)*f;X[j+2]=z*f;}}}
   // 원단끼리 충돌(자기충돌, CLO처럼): 서로 다른 천(또는 같은 천의 먼 부분)이 두께보다 가까우면 밀어냄
   if(sim.PID&&V.selfCol!==false&&sim.t>60)selfCollide(sim,3.5+2*(FP.thick||1));
+  for(const i of sim.ctr||[]){X[i*3]*=0.6;Xo[i*3]=X[i*3];}
   if(sim.pin)for(let k=0;k<sim.pin.length;k+=2){const j=sim.pin[k]*3+1,y0=sim.pin[k+1]-4;if(X[j]<y0){X[j]=y0;Xo[j]=y0;}}
   // 늘어짐 방지(변형 제한): 원래 길이보다 3% 넘게 늘어난 변은 3%까지 당김 — 시간이 지나도 처지지 않게
   const SLm=sim.SLm;for(let pass=0;pass<3;pass++)for(let e=0;e<E.length;e+=4){const lim=SLm?SLm[e>>2]:(E[e+3]<0.6?9:1.03);if(lim>1.3)continue;const a=E[e]*3,b=E[e+1]*3,r=E[e+2]*lim;const dx=X[b]-X[a],dy=X[b+1]-X[a+1],dz=X[b+2]-X[a+2];const d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<=r)continue;const f=(d-r)/d*0.5;X[a]+=dx*f;X[a+1]+=dy*f;X[a+2]+=dz*f;X[b]-=dx*f;X[b+1]-=dy*f;X[b+2]-=dz*f;}
@@ -3877,6 +3887,9 @@ function loadMan(){if(window.MANNEQUIN)return Promise.resolve();return new Promi
 const _b64=(b,T)=>{const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return new T(u.buffer);};
 function applyMan(t){const M=window.MANNEQUIN&&window.MANNEQUIN[t];if(!M){V.man=null;return false;}
   if(!M._dec){M._dec={pos:_b64(M.pos,Float32Array),idx:_b64(M.idx,Uint16Array),sdf:_b64(M.sdf,Int8Array)};}
+  if(!M._sm){M._sm=1;/* 가슴 끝을 제품용 마네킹처럼 매끈하게 (표시용 그물만) */const X=M._dec.pos,I=M._dec.idx,sh=M.par.sh,n=X.length/3;const L=Array.from({length:n},()=>new Set());for(let i=0;i<I.length;i+=3){const [a,b,c]=[I[i],I[i+1],I[i+2]];L[a].add(b).add(c);L[b].add(a).add(c);L[c].add(a).add(b);}
+    for(const sd of [-1,1]){let m=-1;for(let i=0;i<n;i++){const x=X[i*3]*sd,y=X[i*3+1];if(x>35&&x<130&&y>sh-260&&y<sh-70&&L[i].size&&(m<0||X[i*3+2]>X[m*3+2]))m=i;}if(m<0)continue;const c=[X[m*3],X[m*3+1],X[m*3+2]];const R=[];for(let i=0;i<n;i++){const d=Math.hypot(X[i*3]-c[0],X[i*3+1]-c[1],X[i*3+2]-c[2]);if(d<34&&L[i].size)R.push([i,Math.min(1,(34-d)/12)]);}
+      for(let it=0;it<40;it++){const o=X.slice();for(const [i,w] of R)for(let k=0;k<3;k++){let t=0;for(const j of L[i])t+=o[j*3+k];X[i*3+k]+=(t/L[i].size-o[i*3+k])*0.6*w;}}}}
   const P=M.par;V.man={...M._dec,lo:M.lo,h:M.h,dims:M.dims,key:t};
   TORSO.length=0;for(const r of P.torso){let hw=r[1];/* 겨드랑이 위 단면엔 어깨·팔이 붙어 넓게 잡힘 → 어깨점 안쪽으로 제한 */if(r[0]>P.sh-120)hw=Math.min(hw,P.armS0[0]-28-(r[0]-(P.sh-120))*0.35);TORSO.push([r[0],hw,r[2]]);}BODY.sh=P.sh;BODY.rx=P.rx;BODY.armAng=P.armAng;BODY.armLen=P.armLen;BODY.armR=P.armR;BODY.wristK=P.wristK;BODY.armS0=P.armS0;BODY.bust=null;BODY.neck=P.neckY-10;BODY.head=P.headTop?{y0:P.neckY,top:P.headTop,z:P.headZ,rx:P.headX,rz:P.headZr}:null;
   Object.assign(LEG,{x0:P.leg.x0,y0:P.leg.y0,x1:P.leg.x1,y1:P.leg.y1,r0:P.leg.r0,r1:P.leg.r1});V.armFit=null;return true;}
@@ -3887,9 +3900,9 @@ function sdfAt(x,y,z){const m=V.man,[nx,ny,nz]=m.dims,h=m.h;let fx=(x-m.lo[0])/h
 function sdfPush(p,th){const d=sdfAt(p[0],p[1],p[2]);if(d>=th)return false;const e=4;let gx=sdfAt(p[0]+e,p[1],p[2])-sdfAt(p[0]-e,p[1],p[2]),gy=sdfAt(p[0],p[1]+e,p[2])-sdfAt(p[0],p[1]-e,p[2]),gz=sdfAt(p[0],p[1],p[2]+e)-sdfAt(p[0],p[1],p[2]-e);
   const l=Math.hypot(gx,gy,gz);if(l<1e-6)return false;gx/=l;gy/=l;gz/=l;const k=th-d;p[0]+=gx*k;p[1]+=gy*k;p[2]+=gz*k;return true;}
 function loadThree(){if(window.THREE)return Promise.resolve();return new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/three.min.js';s.onload=ok;s.onerror=()=>no(new Error('3D 라이브러리를 불러오지 못했어요'));document.head.appendChild(s);});}
-async function pieceTexture(p){const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(100,25.4*2048/Math.max(W,H)));
-  await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,true);}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
-  const t=new THREE.CanvasTexture(c);t.anisotropy=4;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
+async function pieceTexture(p0){const p={...p0,fill:fabCol(p0)};const fb=bbox(faceArt(p));const W=fb[2]-fb[0],H=fb[3]-fb[1];const dpi=Math.max(30,Math.min(150,25.4*4096/Math.max(W,H)));
+  await preloadAssets();const plan={W,H,ox:fb[0],oy:fb[1],places:[{p,M:[1,0,0,1,0,0],name:'',poly:faceArt(p)}],marker:false};let c;try{c=fullCanvas(plan,dpi,!!(S.v3d&&S.v3d.lines));}catch(e){c=document.createElement('canvas');c.width=c.height=4;}
+  const t=new THREE.CanvasTexture(c);t.anisotropy=8;if('colorSpace' in t)t.colorSpace='srgb';else t.encoding=THREE.sRGBEncoding;return t;}
 function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:0xb9b4ac,roughness:0.9,transparent:true,opacity:1});grp.userData.mat=mat;
   if(V.man){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(V.man.pos,3));g.setIndex(new THREE.BufferAttribute(V.man.idx,1));g.computeVertexNormals();grp.add(new THREE.Mesh(g,mat));return grp;}
   const seg=72,ys=[];for(let y=TORSO[0][0];y<=TORSO[TORSO.length-1][0];y+=12)if(torsoAt(y))ys.push(y);const pos=[],idx=[];
@@ -3908,29 +3921,129 @@ function bodyMesh(){const grp=new THREE.Group();const mat=new THREE.MeshStandard
 function setBodyMode(m){V.bodyMode=m;const b=V.three&&V.three.body;if(!b)return;b.visible=m!=='hide';const mt=b.userData.mat;mt.opacity=m==='ghost'?0.16:1;mt.depthWrite=m!=='ghost';mt.needsUpdate=true;}
 async function start3D(){const box=$$('v3dView');await loadThree();if(!window.MANNEQUIN){await loadMan();setBodyType(V.bodyType||'M');}const T=V.three||(V.three={});
   if(!T.r){T.r=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});if('outputColorSpace' in T.r)T.r.outputColorSpace='srgb';else T.r.outputEncoding=THREE.sRGBEncoding;T.r.toneMapping=THREE.NoToneMapping;T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));box.appendChild(T.r.domElement);T.scene=new THREE.Scene();T.scene.background=new THREE.Color(0xffffff);
-    T.cam=new THREE.PerspectiveCamera(35,1,10,20000);T.scene.add(new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68));const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);dl.target.position.set(0,1150,0);T.scene.add(dl.target);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);const sc=dl.shadow.camera;sc.left=-900;sc.right=900;sc.top=900;sc.bottom=-900;sc.near=500;sc.far=5000;dl.shadow.bias=-0.0004;dl.shadow.normalBias=3;dl.shadow.radius=6;T.scene.add(dl);T.r.shadowMap.enabled=true;T.r.shadowMap.type=THREE.PCFSoftShadowMap;const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);
+    T.cam=new THREE.PerspectiveCamera(35,1,200,16000);T.hemi=new THREE.HemisphereLight(0xffffff,0x9a9a9a,0.68);T.scene.add(T.hemi);const dl=new THREE.DirectionalLight(0xffffff,0.5);dl.position.set(800,1800,1500);dl.target.position.set(0,1150,0);T.scene.add(dl.target);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);const sc=dl.shadow.camera;sc.left=-900;sc.right=900;sc.top=900;sc.bottom=-900;sc.near=500;sc.far=5000;dl.shadow.bias=-0.0004;dl.shadow.normalBias=3;dl.shadow.radius=6;T.scene.add(dl);T.r.shadowMap.enabled=true;T.r.shadowMap.type=THREE.PCFSoftShadowMap;const dl2=new THREE.DirectionalLight(0xffffff,0.3);dl2.position.set(-900,1200,-1500);T.scene.add(dl2);T.dl=dl;T.dl2=dl2;
     T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');T.orb={th:0.35,ph:0.12,r:3200,tgt:[0,1200,0]};
     const el=T.r.domElement;let drag=null;el.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,e.button];el.setPointerCapture(e.pointerId);});el.addEventListener('pointerup',()=>drag=null);
     el.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag[0]=e.clientX;drag[1]=e.clientY;if(drag[2]===2||e.shiftKey){T.orb.tgt[1]+=dy*2;}else{T.orb.th-=dx*0.008;T.orb.ph=Math.max(-1.2,Math.min(1.2,T.orb.ph+dy*0.006));}});
     el.addEventListener('contextmenu',e=>e.preventDefault());el.addEventListener('wheel',e=>{e.preventDefault();T.orb.r=Math.max(800,Math.min(9000,T.orb.r*(e.deltaY>0?1.1:0.9)));},{passive:false});}
   resize3D();
-  if(T.cloth){for(const m of T.cloth)T.scene.remove(m);}T.cloth=[];
+  stopFine();clearCloth();
   V.sim=buildSimBest();if(!V.sim.pieces.length){msg('3D에 올릴 피스가 없어요 — 역할을 지정하세요');return;}
   if(T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);try{setBodyMode(V.bodyMode||'ghost');}catch(e){}}
   // 옷 전체(바지는 밑단까지)가 화면에 다 들어오게 카메라 맞춤
   {const X=V.sim.X;let y0=1e9,y1=-1e9;for(let i=1;i<X.length;i+=3){if(X[i]<y0)y0=X[i];if(X[i]>y1)y1=X[i];}if(y1>y0){const H=Math.max(600,y1-y0+120);T.orb.tgt=[0,(y0+y1)/2-30,0];T.orb.r=Math.max(1400,H*1.95);}}
-  for(const pc of V.sim.pieces){const geo=new THREE.BufferGeometry();const pos=new Float32Array(pc.n*3);geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(pc.uv),2));
-    const idx=[];for(const t of pc.tris)idx.push(t[0]-pc.off,t[2]-pc.off,t[1]-pc.off);geo.setIndex(idx);
-    let tex=V.tex.get(pc.p.id);if(!tex){tex=await pieceTexture(pc.p);V.tex.set(pc.p.id,tex);}
-    {const cols=new Float32Array(pc.n*3).fill(1);geo.setAttribute('color',new THREE.BufferAttribute(cols,3));}
-    const mat=fabricMat(pc,tex);const m=new THREE.Mesh(geo,mat);m.castShadow=true;m.receiveShadow=true;m.userData.pc=pc;T.scene.add(m);T.cloth.push(m);}
+  await makeCloth();
   if(T.patch){for(const m of T.patch)T.scene.remove(m);}T.patch=[];
   for(const pa of V.sim.patches||[]){const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pa.M.pts.length*3),3));geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(pa.uv),2));
     const idx=[];for(const t of pa.M.tris)idx.push(t[0],t[2],t[1]);geo.setIndex(idx);let tex=V.tex.get(pa.p.id);if(!tex){tex=await pieceTexture(pa.p);V.tex.set(pa.p.id,tex);}
     const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({map:tex,side:THREE.DoubleSide,roughness:0.85,polygonOffset:true,polygonOffsetFactor:-2}));m.userData.pa=pa;T.scene.add(m);T.patch.push(m);}
   if(V.mode==='pants'){T.orb.tgt=[0,620,0];T.orb.r=Math.max(T.orb.r,3600);}else{T.orb.tgt=[0,1200,0];}
   syncMeshes();V.run=true;loop();if(V.unsewn&&V.unsewn.length)msg(`봉제 안 된 피스 ${V.unsewn.length}개는 3D에서 뺐어요 — 주머니는 역할을 '주머니(올리기)'로 바꿔 몸판 위에 끌어다 놓으세요`);}
-function syncMeshes(){syncPatches();const T=V.three,X=V.sim.X;const sim=V.sim;
+// ── 정밀 단계 (CLO의 '입자 간격 낮춰 한 번 더'): 자리 잡은 옷의 그물을 잘게 쪼개 WASM(XPBD, tools/cloth.c)으로 다시 계산
+// 물성 단위: 신축 N/m(세로·가로·사선), 굽힘 µJ, 무게 kg/m², 두께 mm — 일반적인 원단 범위의 추정값
+const FAB_REAL={jersey:{warp:300,weft:120,shear:60,bend:7,dens:0.2,thick:0.9},fleece:{warp:500,weft:300,shear:120,bend:55,dens:0.34,thick:2.4},rib:{warp:300,weft:60,shear:60,bend:14,dens:0.28,thick:1.4},
+  woven:{warp:1500,weft:1500,shear:150,bend:14,dens:0.13,thick:0.5},denim:{warp:3000,weft:2500,shear:500,bend:110,dens:0.42,thick:1.3},chiffon:{warp:800,weft:800,shear:60,bend:1.2,dens:0.05,thick:0.3}};
+function loadCloth(){return V._cloth||(V._cloth=(async()=>{if(!window.CLOTH_WASM)await new Promise((ok,no)=>{const e=document.createElement('script');e.src='vendor/cloth.js';e.onload=ok;e.onerror=()=>no(new Error('정밀 계산 모듈을 불러오지 못했어요'));document.head.appendChild(e);});
+  const u=Uint8Array.from(atob(window.CLOTH_WASM),c=>c.charCodeAt(0));return (await WebAssembly.instantiate(u,{})).instance.exports;})().catch(e=>{V._cloth=null;throw e;}));}
+// 삼각형 1개 → 4개. 외곽점이 앞에 오는 순서를 유지 (M.nb), 원래 점 번호 → 새 번호(map)
+function subdiv(sim){const X=sim.X;const map=new Int32Array(sim.N),pieces=[],Y=[],LY=[];let off=0;
+  for(const pc of sim.pieces){const nb=pc.M.nb,o=pc.off,pts=[],bs=[],uv=[],tot=pc.M.tot,mid=new Map();const put=(q,x,u,l)=>{pts.push(q);Y.push(...x);uv.push(...u);LY.push(l);return pts.length-1;};
+    const P3=i=>[X[(o+i)*3],X[(o+i)*3+1],X[(o+i)*3+2]],UV=i=>[pc.uv[i*2],pc.uv[i*2+1]],av=(a,b)=>a.map((v,k)=>(v+b[k])/2);
+    const mk=(a,b)=>{const k=a<b?a*1e6+b:b*1e6+a;let m=mid.get(k);if(m===undefined){m=put(av(pc.M.pts[a],pc.M.pts[b]),av(P3(a),P3(b)),av(UV(a),UV(b)),(sim.layer[o+a]+sim.layer[o+b])/2);mid.set(k,m);}return m;};
+    for(let i=0;i<nb;i++){map[o+i]=off+put(pc.M.pts[i],P3(i),UV(i),sim.layer[o+i]);bs.push(pc.M.bs[i]);const j=(i+1)%nb;mk(i,j);const s1=j?pc.M.bs[j]:tot;bs.push((pc.M.bs[i]+s1)/2);}
+    for(let i=nb;i<pc.n;i++)map[o+i]=off+put(pc.M.pts[i],P3(i),UV(i),sim.layer[o+i]);
+    const L=i=>map[o+i]-off,tr=[];for(const t of pc.tris){const [a,b,c]=t.map(v=>v-o),x=mk(a,b),y=mk(b,c),z=mk(c,a);tr.push([L(a),x,z],[x,L(b),y],[z,y,L(c)],[x,y,z]);}
+    const O=off;pieces.push({...pc,M:{...pc.M,pts,bs,nb:nb*2,tris:tr},off:O,n:pts.length,uv,tris:tr.map(t=>t.map(v=>v+O))});off+=pts.length;}
+  return {pieces,N:off,X:new Float32Array(Y),layer:new Float32Array(LY),map,hstep:sim.hstep/2};}
+function buildFine(co,W,lv){let g=co;const full=Int32Array.from({length:co.N},(_,i)=>i);for(let k=0;k<lv;k++){const n=subdiv(g);for(let i=0;i<full.length;i++)full[i]=n.map[full[i]];g=n;}
+  const {pieces,N}=g,h=g.hstep,by=new Map(pieces.map(p=>[p.pid,p]));const mass=new Float32Array(N),Ei=[],Es=[],Bi=[],Bk=[],Bc=[],nbr=Array.from({length:N},()=>[]);
+  const cot=(ux,uy,vx,vy)=>(ux*vx+uy*vy)/Math.max(1e-3,Math.abs(ux*vy-uy*vx));const FK=pc=>FAB_REAL[fabricKind(pc)]||FAB_REAL.jersey;
+  for(const pc of pieces){const F=FK(pc),Q=pc.M.pts,o=pc.off,em=new Map();const soft=/^(hemband|cuff|neck|band)$/.test(pc.role)?1.6:1;
+    for(const t of pc.M.tris){const [a,b,c]=t.map(i=>Q[i]);const A=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;for(const v of t)mass[o+v]+=A*F.dens*1e-6/3*soft;
+      for(let e=0;e<3;e++){const i=t[e],j=t[(e+1)%3],w=t[(e+2)%3],k=i<j?i*1e6+j:j*1e6+i;const r=em.get(k);if(!r){em.set(k,[i,j,w,A]);continue;}
+        const x0=Q[r[0]],x1=Q[r[1]],x2=Q[r[2]],x3=Q[w],e0=[x1[0]-x0[0],x1[1]-x0[1]],e1=[x2[0]-x0[0],x2[1]-x0[1]],e2=[x3[0]-x0[0],x3[1]-x0[1]],e3=[x2[0]-x1[0],x2[1]-x1[1]],e4=[x3[0]-x1[0],x3[1]-x1[1]];
+        const c1=cot(...e0,...e1),c2=cot(...e0,...e2),c3=cot(-e0[0],-e0[1],...e3),c4=cot(-e0[0],-e0[1],...e4);const K=[c3+c4,c1+c2,-c1-c3,-c2-c4];if(K.some(v=>Math.abs(v)>12))continue;
+        Bi.push(o+r[0],o+r[1],o+r[2],o+w);Bk.push(...K);Bc.push((r[3]+A)/(3*F.bend*soft));}}
+    for(const r of em.values()){const a=Q[r[0]],b=Q[r[1]],ex=b[0]-a[0],ey=b[1]-a[1],l2=ex*ex+ey*ey||1,cx=ex*ex/l2,cy=ey*ey/l2;const k=F.shear+(F.warp-F.shear)*cy*cy+(F.weft-F.shear)*cx*cx;Ei.push(o+r[0],o+r[1]);Es.push(restLen(pc,a,b),1/k,1/(k*0.6));nbr[o+r[0]].push(o+r[1]);nbr[o+r[1]].push(o+r[0]);}}
+  // 봉제: 변 위의 같은 비율 지점끼리 (점 ↔ 맞은편 변의 두 점 사이)
+  const Si=[],Sw=[],seamV=new Uint8Array(N);const one=(LA,ta,LB,tb)=>{let acc=0;for(const g0 of LA){const pc=by.get(g0.pc.pid),M=pc.M;for(let i=0;i<M.nb;i++){let rel=((M.bs[i]-g0.s0)%M.tot+M.tot)%M.tot;if(rel>M.tot-h*0.6)rel=0;if(rel>g0.len+h*0.6)continue;rel=Math.min(rel,g0.len);
+        let u=(acc+(g0.rev?g0.len-rel:rel))/ta*tb,q=0;while(q<LB.length-1&&u>LB[q].len){u-=LB[q].len;q++;}const g1=LB[q],pb=by.get(g1.pc.pid),B=pb.M;u=Math.max(0,Math.min(g1.len,u));const s=((g1.rev?g1.s0+g1.len-u:g1.s0+u)%B.tot+B.tot)%B.tot;
+        let lo=0,hi=B.nb-1;while(lo<hi){const m=(lo+hi+1)>>1;if(B.bs[m]<=s)lo=m;else hi=m-1;}const nx=(lo+1)%B.nb,s1=nx?B.bs[nx]:B.tot,t=Math.max(0,Math.min(1,(s-B.bs[lo])/((s1-B.bs[lo])||1)));const a=pc.off+i,b=pb.off+lo,c=pb.off+nx;if(a===b||a===c)continue;Si.push(a,b,c);Sw.push(t);seamV[a]=1;}acc+=g0.len;}};
+  for(const [A,ta,B,tb] of co.SD){one(A,ta,B,tb);one(B,tb,A,ta);}
+  for(let k=0;k<co.SX.length;k+=2){const a=full[co.SX[k]],b=full[co.SX[k+1]];Si.push(a,b,b);Sw.push(0);seamV[a]=seamV[b]=1;}
+  const near=Uint8Array.from(seamV);let fr=[];for(let i=0;i<N;i++)if(near[i])fr.push(i);for(let r=0;r<3;r++){const n2=[];for(const i of fr)for(const j of nbr[i])if(!near[j]){near[j]=1;n2.push(j);}fr=n2;}
+  const Pi=[],Py=[];for(let k=0;k<co.pin.length;k+=2){Pi.push(full[co.pin[k]]);Py.push(co.pin[k+1]-4);}
+  const pid=new Int16Array(N),r2=new Float32Array(N*2),th=new Float32Array(N),w=new Float32Array(N);pieces.forEach((pc,k)=>{pc.M.pts.forEach((q,i)=>{const v=pc.off+i;pid[v]=k;r2[v*2]=q[0];r2[v*2+1]=q[1];});});
+  const maxTh=Math.max(...pieces.map(p=>FK(p).thick));for(let i=0;i<N;i++){th[i]=4+maxTh/2+g.layer[i];w[i]=1/Math.max(1e-9,mass[i]);}
+  // WASM 메모리로
+  W.reset();const put=a=>{const p=W.alloc(a.byteLength);new Uint8Array(W.memory.buffer,p,a.byteLength).set(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));return p;};const f=a=>put(new Float32Array(a)),n=a=>put(new Int32Array(a));
+  const px=f(g.X),po=f(g.X);W.setMesh(N,px,po,put(w),put(th),put(r2),put(pid),put(near));W.setCons(Ei.length/2,n(Ei),f(Es),Bc.length,n(Bi),f(Bk),f(Bc),Sw.length,n(Si),f(Sw),Pi.length,n(Pi),f(Py));
+  const m=V.man;W.setSdf(put(m.sdf),m.dims[0],m.dims[1],m.dims[2],m.lo[0],m.lo[1],m.lo[2],m.h);const cap=N*12;W.setPairs(W.alloc(cap*8),cap,W.alloc(65536*4),W.alloc(N*4));
+  const patches=co.patches.map(pa=>{const hp=by.get(pa.host.pid);return {...pa,host:hp,bind:pa.bind.map(b=>[...b.slice(0,3).map(i=>full[pa.host.off+i]-hp.off),...b.slice(3)])};});
+  return {fine:true,W,px,pieces,N,h,Si:new Int32Array(Si),Sw,seamV,patches,get X(){return new Float32Array(W.memory.buffer,px,N*3);},t:0,sub:0,col:Math.max(h*0.62,Math.min(h*0.8,maxTh*1.5)),lv,Fk:FK};}
+const FINE_SUB=20;
+function fineFrames(sim){return sim.lv>1?130:190;}
+// 한 화면에서 ms 만큼만 계산 (화면이 멈추지 않게)
+function fineTick(ms){const s=V.sim,t0=performance.now(),end=fineFrames(s);do{if(s.sub===0)s.W.pairs(s.col*1.7,s.h*2.6);const late=s.t>end*0.7;s.v=s.W.run(5,1/60/FINE_SUB,-9800,late?0.995:0.9985,s.col,V.mu??0.6,1500);s.sub+=5;if(s.sub>=FINE_SUB){s.sub=0;s.t++;}}while(performance.now()-t0<ms&&s.t<end);
+  if(s.t>=end)V.run=false;syncFine();}
+async function startFine(){const lv=(V.qual??1);if(!lv||!V.man||!V.sim||V.sim.fine)return;const co=V.sim,tk=V._fineTk=(V._fineTk||0)+1;
+  try{const W=await loadCloth();if(tk!==V._fineTk||V.sim!==co)return;const g=buildFine(co,W,lv);V.sim=g;clearCloth();await makeCloth();if(tk!==V._fineTk||V.sim!==g)return;(V.three.patch||[]).forEach((m,i)=>{m.userData.pa=g.patches[i];});syncFine();V.run=true;stage3D();}
+  catch(e){console.error(e);if(tk===V._fineTk){if(V.sim!==co){V.sim=co;clearCloth();await makeCloth();syncMeshes();}msg('정밀 계산을 못 했어요: '+e.message);}}}
+function stopFine(){V._fineTk=(V._fineTk||0)+1;V.accN=0;}
+function stage3D(){const e=$$('v3dStage');if(!e||!V.sim)return;const s=V.sim;e.textContent=!V.run?'':s.fine?`정밀 계산 ${Math.round(s.t/fineFrames(s)*100)}% (${s.h}mm)`:'봉제 중…';}
+function clearCloth(){const T=V.three;for(const m of T.cloth||[]){T.scene.remove(m);m.geometry.dispose();m.material.dispose();}T.cloth=[];}
+async function makeCloth(){const T=V.three,sim=V.sim;const made=[];
+  for(const pc of sim.pieces){let tex=V.tex.get(pc.p.id);if(!tex){tex=await pieceTexture(pc.p);V.tex.set(pc.p.id,tex);}if(V.sim!==sim)return;
+    const geo=new THREE.BufferGeometry(),n=pc.n,k=sim.fine?2:1;const uv=new Float32Array(n*2*k);uv.set(pc.uv);if(k===2)uv.set(pc.uv,n*2);
+    geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3*k),3));geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));geo.setAttribute('color',new THREE.BufferAttribute(new Float32Array(n*3*k).fill(1),3));
+    const idx=[];for(const t of pc.tris)idx.push(t[0]-pc.off,t[2]-pc.off,t[1]-pc.off);
+    if(sim.fine){geo.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(n*6),3));const m0=idx.length;for(let i=0;i<m0;i+=3)idx.push(idx[i]+n,idx[i+2]+n,idx[i+1]+n);
+      const cn=new Map();for(let i=0;i<m0;i+=3)for(let e=0;e<3;e++){const a=idx[i+e],b=idx[i+(e+1)%3],q=a<b?a*1e6+b:b*1e6+a;cn.has(q)?cn.set(q,null):cn.set(q,[a,b]);}
+      for(const r of cn.values()){if(!r)continue;const [a,b]=r;if(sim.seamV[pc.off+a]&&sim.seamV[pc.off+b])continue;idx.push(a,a+n,b,b,a+n,b+n);}}
+    geo.setIndex(idx);const m=new THREE.Mesh(geo,fabricMat(pc,tex));m.castShadow=m.receiveShadow=true;m.frustumCulled=false;m.userData.pc=pc;made.push(m);}
+  for(const m of made){T.scene.add(m);T.cloth.push(m);}}
+// 정밀 그물 표시: 봉제선 양쪽 법선을 합쳐 이어지게, 원단 두께(겉·속·끝단)를 줌
+function syncFine(){const sim=V.sim,X=sim.X,N=sim.N,D=new Float32Array(X),nr=new Float32Array(N*3);syncPatches();
+  if(!sim.nb){const L=Array.from({length:N},()=>new Set());for(const pc of sim.pieces)for(const [a,b,c] of pc.tris){L[a].add(b).add(c);L[b].add(a).add(c);L[c].add(a).add(b);}const st=new Int32Array(N+1),ls=[];L.forEach((q,i)=>{for(const v of q)ls.push(v);st[i+1]=ls.length;});sim.nb=[st,Int32Array.from(ls)];}
+  const {Si,Sw}=sim;for(let e=0;e<Sw.length;e++){const a=Si[e*3]*3,b=Si[e*3+1]*3,c=Si[e*3+2]*3,t=Sw[e];for(let k=0;k<3;k++)D[a+k]=(D[a+k]+X[b+k]*(1-t)+X[c+k]*t)/2;}
+  for(const pc of sim.pieces)for(const [a,c,b] of pc.tris){const A=a*3,Bq=b*3,C=c*3,ux=D[Bq]-D[A],uy=D[Bq+1]-D[A+1],uz=D[Bq+2]-D[A+2],vx=D[C]-D[A],vy=D[C+1]-D[A+1],vz=D[C+2]-D[A+2];const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;for(const i of [A,Bq,C]){nr[i]+=x;nr[i+1]+=y;nr[i+2]+=z;}}
+  const nz=()=>{for(let i=0;i<N*3;i+=3){const l=Math.hypot(nr[i],nr[i+1],nr[i+2])||1;nr[i]/=l;nr[i+1]/=l;nr[i+2]/=l;}};nz();
+  for(let r=0;r<2;r++){const src=nr.slice();for(let e=0;e<Sw.length;e++){const a=Si[e*3]*3,b=Si[e*3+1]*3,c=Si[e*3+2]*3,t=Sw[e];const x=src[b]*(1-t)+src[c]*t,y=src[b+1]*(1-t)+src[c+1]*t,z=src[b+2]*(1-t)+src[c+2]*t,g=src[a]*x+src[a+1]*y+src[a+2]*z<0?-1:1;nr[a]+=g*x;nr[a+1]+=g*y;nr[a+2]+=g*z;}nz();}
+  // 겉 방향: 마네킹에서 멀어지는 쪽
+  const [st,ls]=sim.nb;for(const m of V.three.cloth){const pc=m.userData.pc,n=pc.n,o=pc.off,G=m.geometry.attributes,p=G.position.array,q=G.normal.array,c=G.color.array;const F=sim.Fk(pc),ht=F.thick/2*(/^(neck|cuff|hemband|band)$/.test(pc.role)?1.5:1);
+    let sg=0;for(let i=o;i<o+n;i+=5){const j=i*3;sg+=sdfAt(D[j]+nr[j]*8,D[j+1]+nr[j+1]*8,D[j+2]+nr[j+2]*8)-sdfAt(D[j]-nr[j]*8,D[j+1]-nr[j+1]*8,D[j+2]-nr[j+2]*8);}sg=sg<0?-1:1;
+    for(let i=0;i<n;i++){const v=o+i,j=v*3,a=i*3,b=(i+n)*3;const dip=sim.seamV[v]?-0.9*sg:0;let cv=0;const k0=st[v],k1=st[v+1];for(let k=k0;k<k1;k++){const w=ls[k]*3;cv+=(D[w]-D[j])*nr[j]+(D[w+1]-D[j+1])*nr[j+1]+(D[w+2]-D[j+2])*nr[j+2];}cv/=(k1-k0)||1;
+      const ao=x=>Math.max(0.72,Math.min(1,1-0.05*Math.max(0,x)*(14/sim.h)));
+      for(let k=0;k<3;k++){const nn=nr[j+k];p[a+k]=D[j+k]+nn*(ht+dip);p[b+k]=D[j+k]-nn*(ht-dip);q[a+k]=nn;q[b+k]=-nn;c[a+k]=ao(cv)*(sg>0?1:0.86);c[b+k]=ao(-cv)*(sg>0?0.86:1);}}
+    G.position.needsUpdate=G.normal.needsUpdate=G.color.needsUpdate=true;}V.accN=0;}
+// ── 스튜디오 렌더: 멈춰 있으면 조명 위치를 바꿔 가며 수백 장을 겹쳐 부드러운 그림자·음영을 만듦
+function studioInit(){const T=V.three;const vs='varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}';T.q=new THREE.Mesh(new THREE.PlaneGeometry(2,2));T.q.frustumCulled=false;T.qs=new THREE.Scene();T.qs.add(T.q);T.qc=new THREE.Camera();
+  T.mMix=new THREE.ShaderMaterial({vertexShader:vs,depthTest:false,depthWrite:false,uniforms:{a:{value:null},b:{value:null},k:{value:1}},fragmentShader:'uniform sampler2D a,b;uniform float k;varying vec2 u;void main(){gl_FragColor=mix(texture2D(a,u),texture2D(b,u),k);}'});
+  T.mOut=new THREE.ShaderMaterial({vertexShader:vs,depthTest:false,depthWrite:false,uniforms:{a:{value:null}},fragmentShader:'uniform sampler2D a;varying vec2 u;void main(){vec3 c=clamp(texture2D(a,u).rgb,0.,1.);gl_FragColor=vec4(mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)),1.);}'});}
+function studioRT(w,h){const T=V.three;if(T.rt&&T.rt[0].width===w&&T.rt[0].height===h)return;if(T.rt)T.rt.forEach(r=>r.dispose());const mk=(type,d)=>new THREE.WebGLRenderTarget(w,h,{type,depthBuffer:d,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});T.rt=[mk(THREE.HalfFloatType,true),mk(THREE.FloatType,false),mk(THREE.FloatType,false)];/* 원단 겉·속이 1mm 간격이라 24비트 이상 깊이 필요 */T.rt[0].depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);V.accN=0;}
+const _hal=(i,b)=>{let f=1,r=0;while(i>0){f/=b;r+=f*(i%b);i=Math.floor(i/b);}return r;};
+function studioSample(w,h){const T=V.three,R=T.r;if(!T.q)studioInit();studioRT(w,h);const n=V.accN||0;
+  const keep=[T.hemi.intensity,T.dl.intensity,T.dl2.intensity,T.dl.position.clone(),T.dl.target.position.clone()];T.hemi.intensity=0;T.dl2.intensity=0;const k=n>>1,u=_hal(k+1,2),v=_hal(k+1,3);let d,I;
+  if(n&1){const a=u*2*Math.PI,r=Math.sqrt(v)*0.42;const c=new THREE.Vector3(-0.55,0.62,0.72).normalize(),x=new THREE.Vector3(0,1,0).cross(c).normalize(),y=c.clone().cross(x);d=c.addScaledVector(x,Math.cos(a)*r).addScaledVector(y,Math.sin(a)*r).normalize();d.applyAxisAngle(new THREE.Vector3(0,1,0),T.orb.th);I=1.4;}
+  else{const z=1-2*u,a=v*2*Math.PI,r=Math.sqrt(1-z*z);d=new THREE.Vector3(r*Math.cos(a),z,r*Math.sin(a));I=4*(0.52+0.24*z);}
+  const c=T.dl.target.position;c.set(T.orb.tgt[0],T.orb.tgt[1],0);T.dl.position.copy(c).addScaledVector(d,2500);T.dl.intensity=I;
+  R.setRenderTarget(T.rt[0]);T.cam.setViewOffset(w,h,_hal(n+1,5)-0.5,_hal(n+1,7)-0.5,w,h);R.render(T.scene,T.cam);T.cam.clearViewOffset();
+  T.hemi.intensity=keep[0];T.dl.intensity=keep[1];T.dl2.intensity=keep[2];T.dl.position.copy(keep[3]);c.copy(keep[4]);
+  T.q.material=T.mMix;T.mMix.uniforms.a.value=T.rt[1].texture;T.mMix.uniforms.b.value=T.rt[0].texture;T.mMix.uniforms.k.value=1/(n+1);R.setRenderTarget(T.rt[2]);R.render(T.qs,T.qc);R.setRenderTarget(null);T.rt=[T.rt[0],T.rt[2],T.rt[1]];V.accN=n+1;}
+function studioShow(){const T=V.three;T.q.material=T.mOut;T.mOut.uniforms.a.value=T.rt[1].texture;T.r.setRenderTarget(null);T.r.render(T.qs,T.qc);}
+const STUDIO_N=256;
+function view3D(){const T=V.three,o=T.orb,k=[o.th,o.ph,o.r,...o.tgt,V.bodyMode,T.r.domElement.width,T.r.domElement.height,V.tex.size].join();if(k!==V._vk){V._vk=k;V.accN=0;V._still=0;}
+  if(V.run||V.studio===false||!V.sim||!V.sim.fine||(V._still=(V._still||0)+1)<8){V.accN=0;render3D();return;}if(V.accN>=STUDIO_N)return;
+  const w=T.r.domElement.width,h=T.r.domElement.height,t0=performance.now();camSet();do studioSample(w,h);while(performance.now()-t0<14&&V.accN<STUDIO_N);if(V.accN>=24)studioShow();}
+// 지금 각도 그대로 고해상도 이미지로 저장
+async function saveStudio(){const T=V.three;if(!T||!T.cloth||!T.cloth.length){msg('먼저 입혀보기를 눌러주세요');return;}const cv=T.r.domElement,pw=cv.width,ph=cv.height,run=V.run;V.run=false;cancelAnimationFrame(V.raf);
+  try{const H=2400,W=Math.round(H*pw/ph);T.r.setPixelRatio(1);T.r.setSize(W,H,false);T.cam.aspect=W/H;T.cam.updateProjectionMatrix();camSet();V.accN=0;while(V.accN<STUDIO_N){const t0=performance.now();do studioSample(W,H);while(performance.now()-t0<60&&V.accN<STUDIO_N);msg(`이미지 만드는 중… ${Math.round(V.accN/STUDIO_N*100)}%`);await new Promise(r=>setTimeout(r,0));}
+    studioShow();const bl=await new Promise(r=>cv.toBlob(r,'image/png'));await saveFile((S.name||'3D')+'_3D.png',bl,'image/png');}
+  finally{T.r.setPixelRatio(Math.min(2,devicePixelRatio||1));V.accN=0;V._vk='';V.run=run;resize3D();loop();}}
+function camSet(){const T=V.three,o=T.orb;T.cam.position.set(o.tgt[0]+o.r*Math.sin(o.th)*Math.cos(o.ph),o.tgt[1]+o.r*Math.sin(o.ph),o.tgt[2]+o.r*Math.cos(o.th)*Math.cos(o.ph));T.cam.lookAt(o.tgt[0],o.tgt[1],o.tgt[2]);}
+// 3D에서 원단 바탕색: 피스 면 색이 기본 마젠타(표시용)면 원단색으로
+function fabCol(p){const f=(p.fill||'#ff00ff').toLowerCase();return f==='#ff00ff'?((S.v3d&&S.v3d.col)||'#c9c6c1'):f;}
+function syncMeshes(){if(V.sim.fine)return syncFine();syncPatches();const T=V.three,X=V.sim.X;const sim=V.sim;
   // 보여줄 위치: 봉제 짝은 한가운데로 딱 붙이고(벌어짐 0), 짝 사이 외곽점은 그 이동을 이어받아 매끈하게
   const D=X.slice();const SP=sim.SP||[];const mv=new Float32Array(sim.N*3),has=new Uint8Array(sim.N);
   for(let k=0;k<SP.length;k+=2){const a=SP[k],b=SP[k+1];const mx=(X[a*3]+X[b*3])/2,my=(X[a*3+1]+X[b*3+1])/2,mz=(X[a*3+2]+X[b*3+2])/2;
@@ -3963,16 +4076,16 @@ function syncPatches(){const T=V.three;if(!T||!T.patch||!V.sim)return;const X=V.
     m.geometry.attributes.position.needsUpdate=true;m.geometry.computeVertexNormals();}}
 function resize3D(){const T=V.three;if(!T||!T.r)return;const box=$$('v3dView');const w=box.clientWidth,h=box.clientHeight;T.r.setSize(w,h);T.cam.aspect=w/Math.max(1,h);T.cam.updateProjectionMatrix();}
 function render3D(){const T=V.three;const o=T.orb;T.cam.position.set(o.tgt[0]+o.r*Math.sin(o.th)*Math.cos(o.ph),o.tgt[1]+o.r*Math.sin(o.ph),o.tgt[2]+o.r*Math.cos(o.th)*Math.cos(o.ph));T.cam.lookAt(o.tgt[0],o.tgt[1],o.tgt[2]);T.r.render(T.scene,T.cam);}
-function loop(){cancelAnimationFrame(V.raf);const f=()=>{if(!V.open)return;if(V.run&&V.sim){for(let k=0;k<2;k++)step(V.sim);syncMeshes();if(V.sim.t>800||V.sim.settled)V.run=false;}if(V.three&&V.three.r)render3D();V.raf=requestAnimationFrame(f);};V.raf=requestAnimationFrame(f);}
+function loop(){cancelAnimationFrame(V.raf);const f=()=>{if(!V.open)return;if(V.run&&V.sim){if(V.sim.fine)fineTick(26);else{for(let k=0;k<2;k++)step(V.sim);syncMeshes();if(V.sim.t>800||V.sim.settled){V.run=false;startFine();}}stage3D();}if(V.three&&V.three.r)view3D();V.raf=requestAnimationFrame(f);};V.raf=requestAnimationFrame(f);}
 // ── 화면
 function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3d';d.style.cssText='position:fixed;inset:0;z-index:200;background:#121212;display:none;flex-direction:column;color:#e9e9e9;font-size:12.5px';
-  d.innerHTML=`<div style="display:flex;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #2b2b2b;background:#191919">
+  d.innerHTML=`<div style="display:flex;flex-wrap:wrap;white-space:nowrap;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid #2b2b2b;background:#191919">
     <b style="margin-right:8px">3D 미리보기</b>
     <select id="v3dKind" title="옷 종류 — 고르면 역할과 봉제를 그 종류에 맞게 다시 찾음"><option value="auto">옷: 자동</option><option value="top">옷: 상의</option><option value="bottom">옷: 하의</option></select>
     <button class="mini" id="v3dAuto" title="길이가 같은 변끼리 자동으로 연결">봉제 자동 추천</button>
     <button class="mini" id="v3dRole" title="피스 역할(뒤판·앞판·소매)을 다시 추측">역할 자동</button>
     <button class="mini" id="v3dUndo" title="Ctrl+Z">되돌리기</button><button class="mini" id="v3dDel">선택한 봉제 지우기</button><button class="mini" id="v3dClr">봉제 모두 지우기</button>
-    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:none">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">원단 <select id="v3dFab"><option value="jersey">저지</option><option value="fleece">플리스</option><option value="rib">립</option><option value="woven">우븐(셔츠)</option><option value="denim">데님</option><option value="chiffon">쉬폰</option><option value="none">매끈</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px" title="입자 간격(CLO의 Particle Distance) — 작을수록 정밀하지만 느림. 작업은 20, 최종 확인은 10">입자 <select id="v3dPD"><option value="20">20mm 빠름</option><option value="14">14mm</option><option value="10">10mm 정밀</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dRib">시보리 밑단·소매단</label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
+    <span style="width:12px"></span><button class="mini" id="v3dSew" style="background:#ff2bd6;color:#fff">입혀보기 ▶</button><button class="mini" id="v3dTex" title="도안을 고친 뒤 다시 입히기">도안 새로고침</button><label style="display:none">포즈 <select id="v3dPose" title="팔 각도"><option value="18">팔 내림(제품컷)</option><option value="40">팔 벌림</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">원단 <select id="v3dFab"><option value="jersey">저지</option><option value="fleece">플리스</option><option value="rib">립</option><option value="woven">우븐(셔츠)</option><option value="denim">데님</option><option value="chiffon">쉬폰</option><option value="none">매끈</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px" title="입자 간격(CLO의 Particle Distance) — 작을수록 정밀하지만 느림. 작업은 20, 최종 확인은 10">입자 <select id="v3dPD"><option value="20">20mm 빠름</option><option value="14">14mm</option><option value="10">10mm 정밀</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px" title="자리 잡은 뒤 그물을 잘게 쪼개 주름까지 한 번 더 계산">마무리 <select id="v3dQ"><option value="0">빠르게</option><option value="1">정밀</option><option value="2">초정밀 (느림)</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px" title="도안이 없는 피스의 원단 색">원단색 <input type="color" id="v3dCol" style="width:26px;height:20px;padding:0;border:0"></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dLn">패턴선</label><button class="mini" id="v3dShot" title="지금 각도 그대로 PNG 저장">이미지 저장</button><span id="v3dStage" style="color:#ff8be8;margin-left:6px"></span><label style="display:flex;gap:4px;align-items:center;margin-left:6px"><input type="checkbox" id="v3dRib">시보리 밑단·소매단</label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">시접 <select id="v3dSA" title="3D에서 빼고 보여줄 시접 폭 — 자동: 파일의 완성선, 없으면 밑단 접는 선이 있는 패턴은 10mm"><option value="auto">자동</option><option value="0">없음(외곽=완성선)</option><option value="5">5mm</option><option value="7">7mm</option><option value="10">10mm</option><option value="15">15mm</option></select></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">바디 <button class="mini" id="v3dBodyM" data-bt="M">남자</button><button class="mini" id="v3dBodyF" data-bt="F">여자</button></label><label style="display:flex;gap:4px;align-items:center;margin-left:6px">마네킹 <select id="v3dBody"><option value="ghost">투명</option><option value="hide">숨김</option><option value="show">보이기</option></select></label>
     <span id="v3dSeamInfo" style="color:#8b8b8b;margin-left:8px"></span><span style="flex:1"></span><button class="mini" id="v3dClose">닫기 ✕</button></div>
    <div style="flex:1;display:flex;min-height:0">
     <div style="width:44%;display:flex;flex-direction:column;border-right:1px solid #2b2b2b;min-height:0">
@@ -4031,6 +4144,8 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   {const ps=$$('v3dPose');ps.value=String(BODY.armAng);ps.onchange=()=>{BODY.armAng=+ps.value;try{localStorage.setItem('ps3dPose',ps.value);}catch(e){}const T=V.three;if(T&&T.body){T.scene.remove(T.body);T.body=bodyMesh();T.scene.add(T.body);setBodyMode(V.bodyMode||'ghost');}if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   {const f=$$('v3dFab'),r=$$('v3dRib');const upd=()=>{f.value=(S.v3d&&S.v3d.fab)||'jersey';r.checked=!!(S.v3d&&S.v3d.rib);};V._updFab=upd;upd();
     f.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.fab=f.value;save();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};
+    {const q=$$('v3dQ'),c=$$('v3dCol'),l=$$('v3dLn');q.value=String(V.qual??1);q.onchange=()=>{V.qual=+q.value;const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};c.value=(S.v3d&&S.v3d.col)||'#c9c6c1';l.checked=!!(S.v3d&&S.v3d.lines);
+     const retex=async()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.col=c.value;S.v3d.lines=l.checked;save();const T=V.three;for(const t of V.tex.values())t.dispose();V.tex.clear();if(T)for(const m of (T.cloth||[]).concat(T.patch||[])){const p=(m.userData.pc||m.userData.pa).p;let t=V.tex.get(p.id);if(!t){t=await pieceTexture(p);V.tex.set(p.id,t);}m.material.map=t;}V._vk='';};c.onchange=retex;l.onchange=retex;$$('v3dShot').onclick=()=>saveStudio().catch(e=>msg(e.message));}
     {const pd=$$('v3dPD');pd.value=String(V.pdist||14);pd.onchange=()=>{V.pdist=+pd.value;const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
     r.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.rib=r.checked;save();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
   {const sa=$$('v3dSA');sa.value=saChoice();sa.onchange=()=>{if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.sa=sa.value==='auto'?null:+sa.value;V.segs=allSegs();V.seams=autoSeams();save();draw2D();updSAinfo();const T=V.three;if(T&&T.cloth&&T.cloth.length)start3D().catch(er=>msg(er.message));};}
@@ -4038,7 +4153,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
 function segSig(){return [...V.segs.entries()].map(([k,o])=>k+':'+o.segs.map(g=>Math.round(g.L/5)).join('.')).join('|');}
-function save(){S.v3d={v:2,sig:segSig(),kind:S.v3d?S.v3d.kind:null,sa:S.v3d?S.v3d.sa:null,fab:S.v3d?S.v3d.fab:null,rib:S.v3d?S.v3d.rib:false,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
+function save(){S.v3d={v:2,sig:segSig(),kind:S.v3d?S.v3d.kind:null,sa:S.v3d?S.v3d.sa:null,fab:S.v3d?S.v3d.fab:null,rib:S.v3d?S.v3d.rib:false,col:S.v3d?S.v3d.col:null,lines:S.v3d?S.v3d.lines:false,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{}};}
 function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
   box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}

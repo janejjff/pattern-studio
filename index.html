@@ -3240,7 +3240,10 @@ function drawPocketFill(c,p,fb,k){const f=PFILL.get(p.id);if(!f)return;const g=c
   g.lineJoin='round';for(const [w,a] of [[16,.10],[10,.14],[5,.22],[1.6,.4]]){g.strokeStyle=`rgba(0,0,0,${a})`;g.lineWidth=w*k;g.beginPath();f.path.forEach((q,i)=>{const z=X(q);i?g.lineTo(...z):g.moveTo(...z);});g.stroke();}g.restore();}
 // 이름이 주머니인 피스 2장 → 바지 뒤판에 자동으로 올림
 function autoPatch(){if(!S.v3d||S.v3d.apv)return;S.v3d.apv=1;const PT=S.v3d.patch=S.v3d.patch||{};if(Object.keys(PT).length)return;const hs=['pantsBL','pantsBR'].map(r=>[...V.segs.keys()].find(k=>V.roles[k]===r));if(hs.some(h=>!h))return;
-  const c=S.pieces.filter(p=>{if(p.vis===false||!V.segs.has(p.id)||V.roles[p.id]!=='none')return false;const n=B(p).name;if(!/주머니|포켓|pocket/i.test(n)||/속|감|동전|무까데|입술|앞|맞은편|안/.test(n))return false;const b=bbox(V.segs.get(p.id).P),w=b[2]-b[0],h=b[3]-b[1];return w>100&&w<230&&h>100&&h<260;});if(c.length!==2)return;
+  const c=S.pieces.filter(p=>{if(p.vis===false||!V.segs.has(p.id)||V.roles[p.id]!=='none')return false;const n=B(p).name;if(!/주머니|포켓|pocket/i.test(n)||/속|감|동전|무까데|입술|앞|맞은편|안/.test(n))return false;const b=bbox(V.segs.get(p.id).P),w=b[2]-b[0],h=b[3]-b[1];return w>100&&w<230&&h>100&&h<260;});
+  // 이름이 없으면 모양으로: 위가 평평하고 아래가 뾰족하거나 좁은 오각형 주머니 짝
+  if(c.length!==2){c.length=0;const z=S.pieces.filter(p=>{if(p.vis===false||!V.segs.has(p.id)||V.roles[p.id]!=='none'||!/^(피스|piece)?\s*\d*$/i.test(B(p).name))return false;const P=V.segs.get(p.id).P,b=bbox(P),w=b[2]-b[0],h=b[3]-b[1];if(w<110||w>230||h<w*0.95||h>w*1.6)return false;const r=f=>widthAt(P,b[1]+h*f)/w;let lo=P[0];for(const q of P)if(q[1]>lo[1])lo=q;const m=(lo[0]-b[0])/w;return r(0.06)>0.85&&r(0.8)>0.78&&r(0.97)<0.55&&m>0.3&&m<0.7;});if(z.length<2)return;c.push(z[0],z[1]);}
+  const ox=p=>(p.mir?1e5:0)+(B(p).ox||0),px=k=>ox(S.pieces.find(p=>p.id===k));hs.sort((x,y)=>px(x)-px(y));c.sort((x,y)=>ox(x)-ox(y));
   c.forEach((p,i)=>{const h=hs[i],P=V.segs.get(h).P,b=bbox(P),q=bbox(V.segs.get(p.id).P),y=b[1]+50+(q[3]-q[1])/2;const I=legInfo(P,b),r=I.row(y)||[b[0],b[2]];PT[p.id]={host:h,x:+((r[0]+r[1])/2).toFixed(1),y:+y.toFixed(1)};V.roles[p.id]='patch';});}
 // 원단을 따로 고르지 않았으면 옷 종류로 정함
 function curFab(){if(S.v3d&&S.v3d.fab)return S.v3d.fab;const r=Object.values(V.roles||{});return r.some(x=>/^pants/.test(x))&&r.includes('yoke')?'denim':r.some(x=>/^(pants|skirt)/.test(x))?'woven':'jersey';}
@@ -3297,6 +3300,35 @@ function splitTail(pts){const n=pts.length;if(n<6)return [pts];const len=(a,b)=>
 function allSegs(){const out=new Map();for(const p of S.pieces.filter(p=>p.vis!==false))out.set(p.id,segmentsOf(p));return out;}
 const sid=s=>s.pid+':'+s.k;
 // ── 역할 추측: 뒤판/앞판/소매/제외
+// 하의 역할 다듬기: ① 왼·오른은 밑위 방향으로 확정 ② 요크는 뒤판 윗변과 길이가 맞는 한 쌍만 ③ 허리밴드는 허리둘레를 채우는 조각 조합(1장/뒤+앞 2장/반쪽 등)
+function refineBottom(info,R,bTop,nm,SKIPN){const cr=i=>{const Q=outline(i.p);return legInfo(Q,bbox(Q)).cr;};
+  for(const [pre,rs] of [['pantsF','R'],['pantsB','L']]){const g=info.filter(i=>(R[i.p.id]||'').startsWith(pre));if(g.length!==2)continue;const c=g.map(cr);if(c[0]===c[1])continue;g.forEach((i,k)=>{R[i.p.id]=pre+(c[k]===rs?'R':'L');});}
+  const G=40,mk=(i,f)=>{const P=outline(i.p),bb=bbox(P);return normMask(f?P.map(q=>[bb[2]-(q[0]-bb[0]),q[1]]):P,G);};const rd=(a,b)=>Math.abs(a-b)/Math.max(a,b);
+  const pairs=L=>{const o=[];for(let a=0;a<L.length;a++)for(let c=a+1;c<L.length;c++){const x=L[a],y=L[c];if(rd(x.w,y.w)>0.08||rd(x.area,y.area)>0.12)continue;if(x.p.base===y.p.base||maskIoU(mk(x,false),mk(y,true))>0.72)o.push([x,y]);}return o;};
+  const ends=i=>bandEnds(outline(i.p));
+  // 요크 후보가 둘보다 많으면: 폭이 뒤판 윗변과 가깝고 양 끝 높이가 다른(쐐기) 거울 짝
+  const yk=info.filter(i=>R[i.p.id]==='yoke');if(yk.length>2&&bTop){const sc=([a,b])=>{const e=ends(a);return Math.abs((a.w+b.w)/2-bTop)/bTop-Math.min(0.12,rd(e.hL,e.hR)*0.5);};const ps=pairs(yk).sort((x,y)=>sc(x)-sc(y));if(ps.length){for(const i of yk)if(!ps[0].includes(i))R[i.p.id]='none';}}
+  // 허리밴드
+  const top=i=>widthAt(outline(i.p),bbox(outline(i.p))[1]+i.h*0.02);const F=info.filter(i=>/^pantsF/.test(R[i.p.id])),K=info.filter(i=>/^pantsB/.test(R[i.p.id])),Y=info.filter(i=>R[i.p.id]==='yoke');if(!F.length)return;
+  const wF=F.reduce((t,i)=>t+top(i),0),wB=Y.length?Y.reduce((t,i)=>t+(ends(i).top||i.w),0):K.reduce((t,i)=>t+top(i),0),C=wF+wB;if(C<300)return;
+  const len=i=>ends(i).bot||i.w,cand=info.filter(i=>/^(none|band)$/.test(R[i.p.id])&&!SKIPN.test(nm(i))&&!/주머니|포켓|뎅고|무까데|벨트\s*고리/.test(nm(i))&&(()=>{const L=len(i),t=i.area/L;return i.w>i.h*1.6&&L>140&&t>18&&t<130&&L/t>2.2;})());if(!cand.length)return;
+  const sets=[];for(const a of cand)sets.push([a]);const pr=pairs(cand);/* 앞 밴드는 여밈 겹침분 때문에 한쪽이 더 길 수 있음: 곧은 끝이 서로 반대쪽이면 짝 */for(let a=0;a<cand.length;a++)for(let c=a+1;c<cand.length;c++){const x=cand[a],y=cand[c],ex=ends(x),ey=ends(y);if(pr.some(p=>p.includes(x)&&p.includes(y))||ex.sym||ey.sym)continue;if(rd(len(x),len(y))<0.28&&rd(x.area/len(x),y.area/len(y))<0.15&&(ex.sL<ex.sR)!==(ey.sL<ey.sR))pr.push([x,y]);}for(const p of pr){sets.push(p);for(const a of cand)if(!p.includes(a)&&ends(a).sym)sets.push([a,...p]);for(const q of pr)if(q!==p&&!q.some(z=>p.includes(z)))sets.push([...p,...q]);}
+  const th=i=>i.area/len(i);const cost=S0=>{const L=S0.reduce((t,i)=>t+len(i),0)/C;let c=L>=0.94&&L<=1.25?Math.abs(L-1.05)*0.3:Math.abs(L-1)+0.1;if(S0.length===1&&L>1.75&&L<2.4)c=0.08;const T=S0.map(th);c+=(Math.max(...T)/Math.min(...T)-1)*0.4;if(S0.some(i=>/허리|밴드|waist|band/i.test(nm(i))||/앞중심.*뒤중심/.test(nm(i))))c-=0.2;return c+S0.length*0.01+(S0.length===1&&S0[0].p.mir?0.01:0);};
+  sets.sort((a,b)=>cost(a)-cost(b));if(cost(sets[0])>0.45)return;for(const i of info)if(R[i.p.id]==='band')R[i.p.id]='none';for(const i of sets[0])R[i.p.id]='band';}
+// 띠 모양 피스의 양 끝: 끝선 높이·기울기, 윗변·아랫변 길이
+function bandEnds(P){const bb=bbox(P),w=bb[2]-bb[0],n=P.length;const cx=(bb[0]+bb[2])/2;const cor=(sx,sy)=>{let b=0,bd=-1e9;for(let i=0;i<n;i++){const d=sx*(P[i][0]-cx)/w*2+sy*(P[i][1]-bb[1])/(bb[3]-bb[1]||1)*0.9;if(d>bd){bd=d;b=i;}}return b;};
+  const TL=cor(-1,-1),TR=cor(1,-1),BL=cor(-1,1),BR=cor(1,1);const arc=(a,b)=>{const go=d=>{let L=0,k=a,g=0;while(k!==b&&g++<n){const j=(k+d+n)%n;L+=Math.hypot(P[j][0]-P[k][0],P[j][1]-P[k][1]);k=j;}return L;};return Math.min(go(1),go(-1));};
+  const hL=Math.hypot(P[TL][0]-P[BL][0],P[TL][1]-P[BL][1]),hR=Math.hypot(P[TR][0]-P[BR][0],P[TR][1]-P[BR][1]),sl=(a,b)=>Math.abs(P[a][0]-P[b][0])/(Math.abs(P[a][1]-P[b][1])||1);const sL=sl(TL,BL),sR=sl(TR,BR);
+  return {hL,hR,sL,sR,top:arc(TL,TR),bot:arc(BL,BR),sym:Math.abs(sL-sR)<0.12&&Math.abs(hL-hR)<Math.max(hL,hR)*0.15};}
+// 허리밴드 조각마다 고리에서 차지하는 구간 [시작,끝] (0=앞 가운데, 겉에서 보아 오른쪽으로 증가)
+function bandLayout(){const ids=[...V.segs.keys()].filter(k=>V.roles[k]==='band');const o={};if(!ids.length)return o;if(ids.length===1){o[ids[0]]=[0,1];return o;}
+  let F=0,K=0;const hasY=Object.values(V.roles).includes('yoke');for(const [k,g] of V.segs){const r=V.roles[k]||'',b=bbox(g.P);const w=()=>widthAt(g.P,b[1]+(b[3]-b[1])*0.02);if(/^pantsF/.test(r))F+=w();else if(r==='yoke')K+=bandEnds(g.P).top;else if(/^pantsB/.test(r)&&!hasY)K+=w();}
+  const a=F+K>0?F/(F+K)/2:0.25;const it=ids.map(k=>{const p=S.pieces.find(q=>q.id===k),e=bandEnds(V.segs.get(k).P);return {k,e,L:e.bot,x:(p.mir?1e5:0)+(B(p).ox||0),v:e.sL<e.sR-0.05?'L':e.sR<e.sL-0.05?'R':null};});
+  // 두 장짜리 묶음의 좌우: 곧은(세로) 끝 = 가운데. 판단이 안 되면 그려진 순서
+  const lr=([p,q])=>{if(p.v&&q.v&&p.v!==q.v)return p.v==='L'?[p,q]:[q,p];return p.x<q.x?[q,p]:[p,q];};// [가운데가 왼쪽 끝인 것, 오른쪽 끝인 것]
+  if(it.length===2){const [p,q]=it;if(p.e.sym&&q.e.sym&&Math.abs(p.L-q.L)>Math.max(p.L,q.L)*0.12){const pf=Math.abs(p.L-F)+Math.abs(q.L-K)<=Math.abs(q.L-F)+Math.abs(p.L-K);const f=pf?p:q,b=pf?q:p;o[f.k]=[-a,a];o[b.k]=[a,1-a];}else{const [l,r]=lr(it);o[l.k]=[0,0.5];o[r.k]=[0.5,1];}return o;}
+  if(it.length===3){const s0=it.slice().sort((x,y)=>(y.e.sym?1:0)-(x.e.sym?1:0)||y.L-x.L)[0];const [l,r]=lr(it.filter(z=>z!==s0));o[s0.k]=[a,1-a];o[l.k]=[0,a];o[r.k]=[1-a,1];return o;}
+  const s2=it.slice().sort((x,y)=>x.L-y.L),A2=s2.slice(0,2),B2=s2.slice(2,4);const aF=Math.abs(A2[0].L+A2[1].L-F)+Math.abs(B2[0].L+B2[1].L-K)<=Math.abs(B2[0].L+B2[1].L-F)+Math.abs(A2[0].L+A2[1].L-K);const [fl,fr]=lr(aF?A2:B2),[bl,br]=lr(aF?B2:A2);o[fl.k]=[0,a];o[fr.k]=[1-a,1];o[bl.k]=[0.5,1-a];o[br.k]=[a,0.5];return o;}
 function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);const info=ps.map(p=>{const P=outline(p),bb=bbox(P),w=bb[2]-bb[0],h=bb[3]-bb[1];
     const G=64,m1=normMask(P,G),m2=normMask(P.map(q=>[bb[2]-(q[0]-bb[0]),q[1]]),G);const sym=maskIoU(m1,m2);
     // 윗선 모양: 가운데가 솟으면 소매산(돔), 가운데가 파이면 목둘레(몸판). dip = 가운데가 어깨보다 얼마나 낮은지(+)
@@ -3324,8 +3356,10 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
     // 밑위 판정에서 빠진 세로로 긴 큰 판(앞판 등)도 후보에 넣고, 좌우 대칭 짝은 하나로 묶음
     if(bases.length>=2){const ex=info.filter(i=>!bases.includes(i.p.base)&&i.h>i.w*1.6&&i.area>maxA*0.3&&!SKIPN.test(nm(i)));for(const i of ex){legs.push(i);if(!bases.includes(i.p.base))bases.push(i.p.base);}}
     const twinOf={};if(bases.length>=3){const G=48;const mk=(b,flip)=>{const i=legs.find(x=>x.p.base===b&&!x.p.mir)||legs.find(x=>x.p.base===b);const P=outline(i.p),bb=bbox(P);return normMask(flip?P.map(q=>[bb[2]-(q[0]-bb[0]),q[1]]):P,G);};
-      for(let a=0;a<bases.length;a++)for(let c=a+1;c<bases.length;c++){if(twinOf[bases[c]]!=null||twinOf[bases[a]]!=null)continue;const ia=legs.find(x=>x.p.base===bases[a]),ic=legs.find(x=>x.p.base===bases[c]);const sz=Math.abs(ia.w-ic.w)<Math.max(ia.w,ic.w)*0.08&&Math.abs(ia.h-ic.h)<Math.max(ia.h,ic.h)*0.05&&Math.abs(ia.area-ic.area)<Math.max(ia.area,ic.area)*0.08;
-        if(sz&&maskIoU(mk(bases[a],false),mk(bases[c],true))>0.8)twinOf[bases[c]]=bases[a];}
+      // 따로 그려진 좌우 다리판: 모든 조합 중 가장 닮은 거울 짝부터 묶음 (조금 다르게 그려져도 인식)
+      const one=b=>legs.find(x=>x.p.base===b&&!x.p.mir)||legs.find(x=>x.p.base===b),crS=b=>{const Q=outline(one(b).p);return legInfo(Q,bbox(Q)).cr;},own=b=>legs.some(x=>x.p.base===b&&x.p.mir);const cs=[];
+      for(let a=0;a<bases.length;a++)for(let c=a+1;c<bases.length;c++){const A=bases[a],C=bases[c];if(own(A)||own(C)||crS(A)===crS(C))continue;const ia=one(A),ic=one(C),rd=(x,y)=>Math.abs(x-y)/Math.max(x,y);const dw=rd(ia.w,ic.w),dh=rd(ia.h,ic.h),da=rd(ia.area,ic.area);if(dw>0.14||dh>0.06||da>0.14)continue;const iou=maskIoU(mk(A,false),mk(C,true));if(iou>0.7)cs.push([iou-dw*1.5-dh*2-da,A,C]);}
+      cs.sort((x,y)=>y[0]-x[0]);const usedB=new Set();for(const [,A,C] of cs){if(usedB.has(A)||usedB.has(C))continue;usedB.add(A).add(C);twinOf[C]=A;}
       bases=bases.filter(b=>twinOf[b]==null);}
     const grpOf=b=>twinOf[b]!=null?twinOf[b]:b;
     if(bases.length>=2){const wOf=b=>Math.max(...legs.filter(i=>grpOf(i.p.base)===b).map(i=>i.w));bases.sort((a,b)=>wOf(b)-wOf(a));
@@ -3336,6 +3370,7 @@ function guessRoles(){const R={};const ps=S.pieces.filter(p=>p.vis!==false);cons
       const sk=info.filter(i=>!bases.includes(grpOf(i.p.base))&&!SKIPN.test(nm(i))&&i.w>i.h*0.7&&i.area>maxA*0.35&&!i.p.mir);const skB=sk.find(i=>/뒤/.test(nm(i)))||(sk.length>1?sk.slice().sort((a,b)=>b.w-a.w)[0]:null);
       for(const i of info){let r='none';const tw=twinOf[i.p.base]!=null,lf=tw?!i.p.mir:i.p.mir,gb=grpOf(i.p.base);if(gb===bases[0])r=lf?'pantsBL':'pantsBR';else if(gb===bases[1])r=lf?'pantsFL':'pantsFR';else if(SKIPN.test(nm(i)))r='none';else if(sk.includes(i)||(i.half&&sk.some(k=>k.p.base===i.p.base&&k.half)))r=(skB&&i.p.base===skB.p.base)?'skirtB':'skirtF';else if(isYoke(i))r='yoke';
         else if(r==='none'&&Math.max(i.w,i.h)>350&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*5)r='band';R[i.p.id]=r;}
+      refineBottom(info,R,bTop,nm,SKIPN);
       // 허리밴드가 반전 짝만 있으면 그걸로
       if(!Object.values(R).includes('band')){const bi=info.find(i=>Math.max(i.w,i.h)>450&&Math.max(i.w,i.h)>Math.min(i.w,i.h)*6);if(bi)R[bi.p.id]='band';}
       return R;}}
@@ -3417,7 +3452,7 @@ const SEAM_SPEC={
   pants:[['앞 밑위','pantsF','rise','pantsF','rise'],['뒤 밑위','pantsB','rise','pantsB','rise'],['옆선','pantsF','out','pantsB','out'],['안쪽 다리선','pantsF','in','pantsB','in'],
        ['요크','yoke','bottom',['pantsB','waist']],['요크 뒤중심','yoke','center','yoke','center'],['허리밴드','band','bottom',['pantsF','waist'],['pantsB','waist'],['yoke','top']],['밴드 끝','band','end1','band','end2']],
   skirt:[['스커트 옆선','skirtF','side','skirtB','side']]};
-function segMid(g){const n=g.pts.length;let x=0,y=0;for(const q of g.pts){x+=q[0];y+=q[1];}return [x/n,y/n];}
+function segMid(g){/* 길이로 잰 한가운데 (점 개수가 아니라) */const P=g.pts;let L=0;for(let i=1;i<P.length;i++)L+=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);let r=L/2;for(let i=1;i<P.length;i++){const d=Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]);if(d>=r&&d>0){const t=r/d;return [P[i-1][0]+(P[i][0]-P[i-1][0])*t,P[i-1][1]+(P[i][1]-P[i-1][1])*t];}r-=d;}return P[P.length>>1].slice();}
 // 피스 변 이름 붙이기 → {name:[seg...]} (좌우 구분은 3D 첫 배치 위치의 x 부호)
 function labelEdges(pid){const o=V.segs.get(pid);if(!o)return {};const role=V.roles[pid]||'none',P=o.P,bb=bbox(P),w=bb[2]-bb[0],h=bb[3]-bb[1],G=o.segs,n=G.length;const out={};const add=(k,g)=>{(out[k]=out[k]||[]).push(g);};
   const my=g=>segMid(g)[1],mx=g=>segMid(g)[0];const vert=g=>{const a=g.pts[0],b=g.pts[g.pts.length-1];return Math.abs(b[1]-a[1])>Math.abs(b[0]-a[0]);};
@@ -3453,12 +3488,16 @@ function specSeams(){const kindOf=r=>/^front/.test(r)?'front':/^back/.test(r)?'b
   const used=new Set(),out=[],sid=g=>g.pid+':'+g.k;const free=e=>!used.has(sid(e.g));const pick=(kind,name,side,notPid)=>E.filter(e=>e.kind===kind&&e.name===name&&free(e)&&(side==null||e.side===side||!e.side)&&e.pid!==notPid);
   for(const [lbl,ka,na,...B] of rules){
     // 허리밴드: 앞 가운데에서 시작해 몸을 한 바퀴 도는 순서로 허리선 전부를 한 번에
-    if(ka==='band'&&na==='bottom'){const bs=E.filter(e=>free(e)&&((e.kind==='pantsF'&&e.name==='waist')||(e.kind==='yoke'&&e.name==='top')||(e.kind==='pantsB'&&e.name==='waist'&&!E.some(y=>y.kind==='yoke'))));const A=pick('band','bottom',null);if(A.length!==1||!bs.length||bs.length>8)continue;
+    if(ka==='band'&&na==='bottom'){const bs=E.filter(e=>free(e)&&((e.kind==='pantsF'&&e.name==='waist')||(e.kind==='yoke'&&e.name==='top')||(e.kind==='pantsB'&&e.name==='waist'&&!E.some(y=>y.kind==='yoke'))));const A=pick('band','bottom',null);if(!A.length||!bs.length||bs.length>8)continue;
       const th=e=>{const o=V.segs.get(e.pid),bb=bbox(o.P),q=bodyPos(V.roles[e.pid],segMid(e.g),bb,straightSide(o.P,bb),false,topProf(o.P,bb),o.P,e.pid)||[0,0,1];const t=Math.atan2(q[0],q[2]-20);return t<0?t+2*Math.PI:t;};
-      bs.sort((x,y)=>th(x)-th(y));used.add(sid(A[0].g));bs.forEach(b=>used.add(sid(b.g)));out.push({A:[sid(A[0].g)],B:bs.map(b=>sid(b.g)),spec:lbl});continue;}
+      bs.sort((x,y)=>th(x)-th(y));const Lt=bs.reduce((t,b)=>t+b.g.L,0),lay=bandLayout();let acc=0;const mid=bs.map(b=>{const m=(acc+b.g.L/2)/Lt;acc+=b.g.L;return m;});
+      for(const a of A){const iv=lay[a.pid]||[0,1];const mine=bs.map((b,i)=>[b,mid[i]>iv[1]+1e-6&&iv[0]<0?mid[i]-1:mid[i]]).filter(([,m])=>m>=iv[0]&&m<=iv[1]).sort((x,y)=>x[1]-y[1]).map(x=>x[0]);if(!mine.length)continue;used.add(sid(a.g));mine.forEach(b=>used.add(sid(b.g)));out.push({A:[sid(a.g)],B:mine.map(b=>sid(b.g)),spec:lbl});}continue;}
     // 바지 옆선·안쪽 다리선: 앞뒤에서 나뉜 개수가 달라도(무릎 등) 같은 다리끼리 위→아래 순서로 통째로 잇기
     if(ka==='pantsF'&&B[0]==='pantsB'){const top=l=>l.sort((x,y)=>segMid(x.g)[1]-segMid(y.g)[1]),done=new Set();for(const a of pick(ka,na,null)){if(done.has(a.pid))continue;done.add(a.pid);const As=top(pick(ka,na,null).filter(e=>e.pid===a.pid));const pb=pick('pantsB',B[1],a.side).map(e=>e.pid)[0];if(!pb)continue;const Bs=top(pick('pantsB',B[1],a.side).filter(e=>e.pid===pb));
-        const ta=As.reduce((t,e)=>t+e.g.L,0),tb=Bs.reduce((t,e)=>t+e.g.L,0);if(As.length>4||Bs.length>4||Math.abs(ta-tb)>Math.max(ta,tb)*0.25)continue;As.concat(Bs).forEach(e=>used.add(sid(e.g)));out.push({A:As.map(e=>sid(e.g)),B:Bs.map(e=>sid(e.g)),spec:lbl});}}
+        const ta=As.reduce((t,e)=>t+e.g.L,0);let tb=Bs.reduce((t,e)=>t+e.g.L,0);
+        // 옆선은 요크 옆 끝 + 뒤판 옆선이 앞판 옆선과 만남
+        if(lbl==='옆선')for(const k of V.segs.keys()){if(V.roles[k]!=='yoke')continue;const yi=yokeInfo(k);if(!yi||yi.s!==a.side||!yi.side||used.has(sid(yi.side)))continue;const L=yi.side.L;if(Math.abs(ta-tb-L)<ta*0.12){Bs.unshift({g:yi.side,pid:k});tb+=L;}break;}
+        if(As.length>4||Bs.length>4||Math.abs(ta-tb)>Math.max(ta,tb)*0.25)continue;As.concat(Bs).forEach(e=>used.add(sid(e.g)));out.push({A:As.map(e=>sid(e.g)),B:Bs.map(e=>sid(e.g)),spec:lbl});}}
     if(typeof B[0]==='string'){const [kb,nb]=B;const selfPair=ka===kb&&na!==nb,midPair=ka===kb&&na===nb;if(selfPair&&/^(neck|hemband|cuff|band)$/.test(ka)&&new Set(E.filter(e=>e.kind===ka).map(e=>e.pid)).size>(ka==='cuff'?2:1)&&ka!=='cuff')continue;for(const a of pick(ka,na,null)){if(!free(a))continue;
         // 같은 이름끼리(밑위·앞뒤중심): 다른 피스·반대쪽 / 다른 이름 같은 종류(소매 밑선·밴드 끝): 같은 피스 / 그 외: 같은 쪽
         let cands=pick(kb,nb,(selfPair||midPair)?null:a.side,midPair?a.pid:null).filter(b=>b!==a&&(!selfPair||b.pid===a.pid));
@@ -3505,7 +3544,7 @@ function autoSeamsOld(){try{fixArmholes();}catch(e){console.warn(e);}const segs=
     if(ycb.length===2){out.push({A:[sid(ycb[0])],B:[sid(ycb[1])]});used.add(sid(ycb[0]));used.add(sid(ycb[1]));}}
   {let bandIds=[...V.segs.keys()].filter(pid=>V.roles[pid]==='band');
     // 밴드 길이가 허리 전체 둘레만큼이면 한 장으로 충분(반전 짝은 안단) → 나머지는 빼기
-    if(bandIds.length>=2&&waist.length){const wt=waist.reduce((t,w)=>t+w.L,0);const bl=Math.max(...V.segs.get(bandIds[0]).segs.map(g=>g.L));if(bl>wt*0.7){for(const k of bandIds.slice(1))V.roles[k]='none';bandIds=[bandIds[0]];try{renderRoles();}catch(e){}}}
+    if(bandIds.length>=2&&waist.length&&!(V._multiBand=new Set(Object.values(bandLayout()).map(String)).size>1&&bandIds.reduce((t,k)=>t+bandEnds(V.segs.get(k).P).bot,0)<waist.reduce((t,w)=>t+w.L,0)*1.5)){const wt=waist.reduce((t,w)=>t+w.L,0);const bl=Math.max(...V.segs.get(bandIds[0]).segs.map(g=>g.L));if(bl>wt*0.7){for(const k of bandIds.slice(1))V.roles[k]='none';bandIds=[bandIds[0]];try{renderRoles();}catch(e){}}}
     if(bandIds.length&&waist.length){
     const lowLong=bid=>{const bs=V.segs.get(bid).segs.slice().sort((a,b)=>b.L-a.L).slice(0,2);const my=g=>g.pts.reduce((t,q)=>t+q[1],0)/g.pts.length;return bs.length===2&&Math.abs(bs[0].L-bs[1].L)<bs[0].L*0.15?(my(bs[0])>my(bs[1])?bs[0]:bs[1]):bs[0];};
     if(bandIds.length===1){const bsg=lowLong(bandIds[0]);if(bsg){used.add(sid(bsg));out.push({A:[sid(bsg)],B:waist.map(sid)});}
@@ -3670,15 +3709,18 @@ function straightSide(P,bb){const w=bb[2]-bb[0],ext=f=>{const ys=P.filter(f).map
 const LEGI=new Map();
 function legInfo(P,bb){const k=P;if(LEGI.has(k))return LEGI.get(k);const row=y=>{let x0=1e9,x1=-1e9;for(let i=0;i<P.length;i++){const a=P[i],b=P[(i+1)%P.length];if((a[1]-y)*(b[1]-y)<=0&&a[1]!==b[1]){const x=a[0]+(y-a[1])/(b[1]-a[1])*(b[0]-a[0]);x0=Math.min(x0,x);x1=Math.max(x1,x);}}return x0<x1?[x0,x1]:null;};
   const hem=row(bb[3]-Math.max(3,(bb[3]-bb[1])*0.01))||[bb[0],bb[2]];let pl=P[0],pr=P[0];for(const q of P){if(q[0]<pl[0])pl=q;if(q[0]>pr[0])pr=q;}
-  let cr=(pr[0]-hem[1])>(hem[0]-pl[0])?'R':'L';
+  let cr=(pr[0]-hem[1])>(hem[0]-pl[0])?'R':'L',sure=false;
+  // 통이 넓어 밑단이 밑위보다 넓은 바지도 인식: 허리 끝에서 밑위 높이까지 얼마나 튀어나오는지(+무릎 대비)로 밑위 쪽을 정함
+  {const h=bb[3]-bb[1],w=bb[2]-bb[0],T=row(bb[1]+h*0.025),N=row(bb[1]+h*0.6);if(T&&N&&h>w*1.4){let L=[1e9,0],R=[-1e9,0];for(let f=0.12;f<=0.48;f+=0.0025){const y=bb[1]+h*f,r=row(y);if(!r)continue;if(r[0]<L[0]-0.3)L=[r[0],y];if(r[1]>R[0]+0.3)R=[r[1],y];}
+      const sL=(T[0]-L[0])+0.6*Math.max(0,N[0]-L[0]),sR=(R[0]-T[1])+0.6*Math.max(0,R[0]-N[1]);if(Math.abs(sL-sR)>w*0.04){cr=sR>sL?'R':'L';sure=true;}if(R[0]>-1e8&&pr[1]>bb[1]+h*0.55)pr=[R[0],R[1]];if(L[0]<1e8&&pl[1]>bb[1]+h*0.55)pl=[L[0],L[1]];}}
   // 옆선 = 위에서 아래까지 한 번에 이어지는 긴 변 → 그 반대쪽이 밑위(안쪽)
-  const o=[...V.segs.values()].find(o=>o.P===P);if(o){const h=bb[3]-bb[1];const long=o.segs.filter(sg=>{const ys=sg.pts.map(q=>q[1]);return Math.max(...ys)-Math.min(...ys)>h*0.8;});
+  const o=[...V.segs.values()].find(o=>o.P===P);if(o&&!sure){const h=bb[3]-bb[1];const long=o.segs.filter(sg=>{const ys=sg.pts.map(q=>q[1]);return Math.max(...ys)-Math.min(...ys)>h*0.8;});
     if(long.length===1){const mx=long[0].pts.reduce((t,q)=>t+q[0],0)/long[0].pts.length;cr=mx<(bb[0]+bb[2])/2?'R':'L';}}const info={row,cr,cy:cr==='R'?pr[1]:pl[1]};LEGI.set(k,info);return info;}
 // 바지 다리판이 몸의 어느 쪽 다리인지 (+1 / -1)
 function legSign(pid){const o=V.segs.get(pid),role=V.roles[pid]||'';if(role==='yoke'){const yi=yokeInfo(pid);return yi?yi.s:0;}if(!o||!role.startsWith('pants'))return 0;const bb=bbox(o.P),I=legInfo(o.P,bb);const isF=role.startsWith('pantsF');return isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);}
 // 요크: 위아래 긴 변 두 개 + 양끝(뒤 가운데 = 더 높은 쪽, 옆)
 function yokeInfo(pid){const o=V.segs.get(pid);if(!o)return null;if(o._yi)return o._yi;const bb=bbox(o.P),w=bb[2]-bb[0];
-  const ext=f=>{const ys=o.P.filter(f).map(q=>q[1]);return ys.length?Math.max(...ys)-Math.min(...ys):0;};const cb=ext(q=>q[0]<bb[0]+w*0.06)>=ext(q=>q[0]>bb[2]-w*0.06)?'L':'R';
+  const ext=f=>{const ys=o.P.filter(f).map(q=>q[1]);return ys.length?Math.max(...ys)-Math.min(...ys):0;};const be=bandEnds(o.P);const cb=(Math.abs(be.hL-be.hR)>Math.max(be.hL,be.hR)*0.08?be.hL>be.hR:ext(q=>q[0]<bb[0]+w*0.06)>=ext(q=>q[0]>bb[2]-w*0.06))?'L':'R';
   const my=g=>g.pts.reduce((t,q)=>t+q[1],0)/g.pts.length,mx=g=>g.pts.reduce((t,q)=>t+q[0],0)/g.pts.length;const L2=o.segs.slice().sort((a,b)=>b.L-a.L).slice(0,2).sort((a,b)=>my(a)-my(b));
   const ends=o.segs.filter(g=>!L2.includes(g));const cbS=ends.slice().sort((a,b)=>cb==='L'?mx(a)-mx(b):mx(b)-mx(a))[0];const sdS=ends.length>=2?ends.slice().sort((a,b)=>cb==='L'?mx(b)-mx(a):mx(a)-mx(b))[0]:null;
   return o._yi={top:L2[0],bot:L2[1],cb:cbS,side:sdS,cbSide:cb,s:cb==='R'?1:-1,h:bb[3]-bb[1]};}
@@ -3698,7 +3740,7 @@ function fitWaist(){const d0=BODY.sh-340;if(!V.man)return d0;let cr=0;for(let y=
 function calcWaistY(){V.waistY=null;if(!V.man)return;let wc=0;for(const [pid,o] of V.segs){const r=V.roles[pid]||'';if(!/^pants|^skirt/.test(r))continue;const bb=bbox(o.P);const w=widthAt(o.P,bb[1]+(bb[3]-bb[1])*0.02);wc+=w*(/^skirt/.test(r)&&!/[LR]$/.test(r)?0:1);}
   if(!wc)return;const per=(a,b)=>Math.PI*(3*(a+b)-Math.sqrt((3*a+b)*(a+3*b)));let y=960;for(;y<1300;y+=5){const T=torsoAt(y);if(!T)continue;if(per(T[0]+8,T[1]+8)<=wc*0.99)break;}V.waistY=Math.max(1000,Math.min(1250,y));}
 function pantsPos(role,q,bb,P){const I=legInfo(P,bb);const isF=role.startsWith('pantsF'),zs=isF?1:-1;const s=isF?(I.cr==='R'?-1:1):(I.cr==='R'?1:-1);
-  const top=WY()-(isF?0:yokeH()),Y=top-(q[1]-bb[1]),cY=top-(I.cy-bb[1]);const rw=I.row(Math.min(bb[3]-1,Math.max(bb[1]+1,q[1])))||[bb[0],bb[2]];const W=Math.max(20,rw[1]-rw[0]);
+  const top=WY()-(isF?0:yokeH()),Y=top-(q[1]-bb[1]),cY=top-(I.cy-bb[1]);/* 허리선이 비스듬하면 맨 위 몇 줄은 일부만 걸림 → 조금 아래 폭으로 */const rw=I.row(Math.min(bb[3]-1,Math.max(bb[1]+(bb[3]-bb[1])*0.025,q[1])))||[bb[0],bb[2]];const W=Math.max(20,rw[1]-rw[0]);
   const t=Math.max(0,Math.min(1,(I.cr==='R'?q[0]-rw[0]:rw[1]-q[0])/W));
   const R=Math.max(LEG.r0*0.8,W/Math.PI),th=t*Math.PI;/* 마네킹 다리 축을 따라(아래로 갈수록 벌어짐) */const lx=LEG.x0+(LEG.x1-LEG.x0)*Math.max(0,Math.min(1,(LEG.y0-Y)/(LEG.y0-LEG.y1)));const pL=[s*lx+s*R*Math.cos(th),Y,zs*R*Math.sin(th)];
   if(Y<=cY)return pL;const T=torsoAt(Math.max(Y,900))||[175,125];const rx=T[0]+18,rz=T[1]+18,ph=(1-t)*Math.PI/2;const pT=[s*rx*Math.sin(ph),Y,zs*rz*Math.cos(ph)];
@@ -3719,11 +3761,11 @@ function bandPos(q,bb,pid){const w=bb[2]-bb[0],h=bb[3]-bb[1],long=w>=h;const o=V
   // 굽은 밴드: 아랫선을 기준으로 높이(아랫선이 허리선에 오게)
   const u=long?(q[0]-bb[0])/w:(q[1]-bb[1])/h,v=long?((bp?bp(q[0]):bb[3])-q[1]):(q[0]-bb[0]);const T=torsoAt(WY()+10)||[152,108];
   // 허리밴드가 2장(반쪽)이면 각각 몸 한쪽 반(앞 가운데 → 옆 → 뒤 가운데)
-  const bands=[...V.segs.keys()].filter(k=>V.roles[k]==='band');const a=bands.length>=2?(bands.indexOf(pid)===0?1:-1)*u*Math.PI:u*2*Math.PI;
+  const bands=[...V.segs.keys()].filter(k=>V.roles[k]==='band');const lay=bandLayout()[pid]||[0,1];const a=(lay[0]+(lay[1]-lay[0])*u)*2*Math.PI;
   if(V.man){// 굽은 밴드도 정확히: 아랫선을 따라 잰 거리(u)와 아랫선에서의 높이(v)
     const e=(labelEdges(pid).bottom||[])[0];if(e&&long){let pl=e.pts;const x0=bb[0]-0.5,x1=bb[2]+0.5;if(pl.some(z=>z[0]<x0||z[0]>x1)){const o2=[];for(let i=0;i<pl.length;i++){const c=pl[i],n=pl[i+1];if(c[0]>=x0&&c[0]<=x1)o2.push(c);if(n)for(const xc of [x0,x1])if((c[0]-xc)*(n[0]-xc)<0){const t=(xc-c[0])/(n[0]-c[0]);o2.push([xc,c[1]+(n[1]-c[1])*t]);}}pl=o2;}if(pl[0][0]>pl[pl.length-1][0])pl=pl.slice().reverse();
       let tot=0;for(let i=1;i<pl.length;i++)tot+=Math.hypot(pl[i][0]-pl[i-1][0],pl[i][1]-pl[i-1][1]);let acc=0,bd=1e9,bu=0;for(let i=1;i<pl.length;i++){const c=pl[i-1],n=pl[i],dx=n[0]-c[0],dy=n[1]-c[1],l=Math.hypot(dx,dy)||1e-6;const t=Math.max(0,Math.min(1,((q[0]-c[0])*dx+(q[1]-c[1])*dy)/(l*l))),d=Math.hypot(q[0]-c[0]-dx*t,q[1]-c[1]-dy*t);if(d<bd){bd=d;bu=acc+l*t;}acc+=l;}
-      const u2=(bu/(tot||1)-0.5)*1.012+0.5;return ringAt(bands.length>=2?(bands.indexOf(pid)===0?1:-1)*u2/2:u2,bd);}
+      const u2=(bu/(tot||1)-0.5)*1.012+0.5;return ringAt(lay[0]+(lay[1]-lay[0])*u2,bd);}
     return ringAt(a/(2*Math.PI),v);}
   return [(T[0]+24)*Math.sin(a),WY()+v,(T[1]+24)*Math.cos(a)];}
 // 후드 옆판의 얼굴선(곧은 세로변) 쪽: 'L' 또는 'R' (패턴 좌표)
@@ -4203,7 +4245,7 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
     pushHist();V.seams=V.seams.filter(s=>s.A.concat(s.B).every(id=>!id.startsWith(pid+':')||map[id])).map(s=>({A:s.A.map(id=>id.startsWith(pid+':')?map[id]:id),B:s.B.map(id=>id.startsWith(pid+':')?map[id]:id)}));
     V.pend=null;V.last=null;V.pick=null;save();draw2D();msg('변을 둘로 나눴어요');}
   $$('v3dUndo').onclick=()=>{if(!V.hist||!V.hist.length)return;V.seams=JSON.parse(V.hist.pop());V.pick=null;V.last=null;V.pend=null;save();draw2D();};
-  $$('v3dRole').onclick=()=>{const g=guessRoles();for(const pid of V.segs.keys())V.roles[pid]=g[pid]||'none';for(const k in (S.v3d&&S.v3d.patch)||{})if(V.roles[k]==='none')V.roles[k]='patch';autoPatch();V.segs=allSegs();renderRoles();save();draw2D();msg('피스 역할을 다시 정했어요 — 봉제도 다시 하려면 "봉제 자동 추천"');};
+  $$('v3dRole').onclick=()=>{if(S.v3d){S.v3d.man={};S.v3d.apv=0;}const g=guessRoles();for(const pid of V.segs.keys())V.roles[pid]=g[pid]||'none';for(const k in (S.v3d&&S.v3d.patch)||{})if(V.roles[k]==='none')V.roles[k]='patch';autoPatch();V.segs=allSegs();renderRoles();save();draw2D();msg('피스 역할을 다시 정했어요 — 봉제도 다시 하려면 "봉제 자동 추천"');};
   $$('v3dDel').onclick=()=>{if(V.pick!=null){pushHist();V.seams.splice(V.pick,1);V.pick=null;V.last=null;}V.pend=null;save();draw2D();};
   $$('v3dClr').onclick=()=>{pushHist();V.seams=[];V.pend=null;V.pick=null;V.last=null;save();draw2D();};
   {const k=$$('v3dKind');V._updKind=()=>{k.value=(S.v3d&&S.v3d.kind)||'auto';};V._updKind();k.onchange=()=>{pushHist();if(!S.v3d)S.v3d={v:2,cuts:{}};S.v3d.kind=k.value==='auto'?null:k.value;const g=guessRoles();for(const pid of V.segs.keys())V.roles[pid]=g[pid]||'none';V.segs=allSegs();V.seams=autoSeams();V.pend=null;V.pick=null;V.last=null;renderRoles();save();draw2D();
@@ -4224,11 +4266,14 @@ function ui(){if($$('v3d'))return;const d=document.createElement('div');d.id='v3
   $$('v3dClose').onclick=()=>{V.open=false;cancelAnimationFrame(V.raf);d.style.display='none';};
   addEventListener('keydown',e=>{if(!V.open)return;if(e.key==='Escape'){V.pend=null;V.pick=null;V.need=null;draw2D();e.stopPropagation();}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){$$('v3dUndo').click();e.preventDefault();e.stopPropagation();}if(e.key==='Delete'||e.key==='Backspace'){if(V.pick!=null){$$('v3dDel').click();e.preventDefault();e.stopPropagation();}}},true);}
 function segSig(){return [...V.segs.entries()].map(([k,o])=>k+':'+o.segs.map(g=>Math.round(g.L/5)).join('.')).join('|');}
-function save(){S.v3d={v:2,sig:segSig(),kind:S.v3d?S.v3d.kind:null,sa:S.v3d?S.v3d.sa:null,fab:S.v3d?S.v3d.fab:null,rib:S.v3d?S.v3d.rib:false,col:S.v3d?S.v3d.col:null,lines:S.v3d?S.v3d.lines:false,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{},apv:S.v3d?S.v3d.apv:0};}
+const ROLE_V=2;function roleKey(){return ROLE_V+':'+[...V.segs.keys()].join(',');}
+function save(){S.v3d={v:2,rk:roleKey(),man:(S.v3d&&S.v3d.man)||{},sig:segSig(),kind:S.v3d?S.v3d.kind:null,sa:S.v3d?S.v3d.sa:null,fab:S.v3d?S.v3d.fab:null,rib:S.v3d?S.v3d.rib:false,col:S.v3d?S.v3d.col:null,lines:S.v3d?S.v3d.lines:false,seams:V.seams,roles:V.roles,cuts:(S.v3d&&S.v3d.cuts)||{},joins:(S.v3d&&S.v3d.joins)||{},patch:(S.v3d&&S.v3d.patch)||{},apv:S.v3d?S.v3d.apv:0};}
 function renderRoles(){const box=$$('v3dRoles');box.innerHTML=[...V.segs.keys()].map(pid=>{const p=S.pieces.find(q=>q.id===pid);return `<label style="display:flex;gap:4px;align-items:center">${esc(B(p).name+(p.mir?'_반전':''))}<select data-role="${pid}" style="background:#222;color:#ddd;border:1px solid #333;border-radius:4px;font-size:12px">${Object.keys(ROLE_N).map(k=>`<option value="${k}" ${V.roles[pid]===k?'selected':''}>${ROLE_N[k]}</option>`).join('')}</select></label>`;}).join('');
-  box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;save();draw2D();});}
+  box.querySelectorAll('[data-role]').forEach(s=>s.onchange=()=>{V.roles[s.dataset.role]=s.value;if(!S.v3d.man)S.v3d.man={};S.v3d.man[s.dataset.role]=1;V.segs=allSegs();save();draw2D();});}
 function pushHist(){(V.hist=V.hist||[]).push(JSON.stringify(V.seams));if(V.hist.length>50)V.hist.shift();}
 V.show=function(){if(!S.pieces.length){msg('먼저 패턴을 불러오세요');return;}ui();if(!S.v3d||S.v3d.v!==2)S.v3d={v:2,cuts:{}};V.roles={};V.segs=allSegs();const sv=S.v3d||{};
+  // 보이는 피스가 바뀌었거나 인식 규칙이 새로워졌으면 역할을 다시 찾음 (직접 고른 역할은 유지)
+  const rk=roleKey();if(sv.roles&&sv.rk!==rk){const keep={};for(const k in sv.man||{})if(sv.roles[k])keep[k]=sv.roles[k];for(const k in sv.patch||{})if(sv.roles[k]==='patch')keep[k]='patch';sv.roles=keep;sv.seams=[];sv.apv=0;msg('피스 인식을 새로 했어요');}
   const g=guessRoles();V.roles={};for(const pid of V.segs.keys())V.roles[pid]=(sv.roles&&sv.roles[pid])||g[pid]||'none';autoPatch();if(Object.values(V.roles).some(r=>/^pantsF/.test(r)))V.segs=allSegs();
   V.seams=(sv.seams||[]).filter(s=>s.A.concat(s.B).every(id=>segById(id)));V.selA=[];V.selB=[];V.pick=null;V.pend=null;V.last=null;V.hist=[];V.open=true;const d=$$('v3d');d.style.display='flex';renderRoles();try{updSAinfo();V._updFab&&V._updFab();V._updKind&&V._updKind();}catch(e){}
   // 저장된 봉제가 지금 변 나눔(시접·버전 변경 등)과 다르면 틀어지므로 새로 추천
